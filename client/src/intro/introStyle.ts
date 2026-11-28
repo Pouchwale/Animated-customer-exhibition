@@ -1,6 +1,6 @@
 /**
  * Which intro animation plays. The admin picks one style, or "rotate" (each load shows the
- * next of the new styles). `?intro=<style>` plays a given style (the admin Preview links).
+ * next style, all of them in order). `?intro=<style>` plays a given style (the admin Preview links).
  */
 import { ROTATING_INTROS, isIntroChoice as isChoice, isIntroStyle as isStyle, type IntroChoice, type IntroStyle } from '@pw/shared';
 import { publicApi } from '../api/client';
@@ -48,7 +48,8 @@ export async function pickIntroStyle(): Promise<IntroStyle> {
   if (isStyle(forced)) return forced;
   const choice = await currentChoice();
   if (choice !== 'rotate') return choice;
+  const order = ROTATING_INTROS;
   const turn = Number(read(TURN_KEY)) || 0;
-  write(TURN_KEY, String((turn + 1) % ROTATING_INTROS.length));
-  return ROTATING_INTROS[turn % ROTATING_INTROS.length];
+  write(TURN_KEY, String((turn + 1) % order.length));
+  return order[turn % order.length]!;
 }

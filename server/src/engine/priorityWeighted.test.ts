@@ -65,11 +65,18 @@ describe('weights & levels', () => {
       [100, 80, 60, 40, 20, 10, 10],
     );
   });
-  it('maps ranks to HIGH / MEDIUM / LOW', () => {
+  it('maps ranks to HIGH / MEDIUM / LOW: by default 3 High, 3 Medium, the rest Low', () => {
     assert.deepEqual(
-      [1, 2, 3, 4, 5].map((r) => levelForRank(r)),
-      ['HIGH', 'HIGH', 'MEDIUM', 'MEDIUM', 'LOW'],
+      [1, 2, 3, 4, 5, 6, 7, 8, 9].map((r) => levelForRank(r)),
+      ['HIGH', 'HIGH', 'HIGH', 'MEDIUM', 'MEDIUM', 'MEDIUM', 'LOW', 'LOW', 'LOW'],
     );
+  });
+  it('levelForRank() takes a custom split (labels only)', () => {
+    assert.deepEqual(
+      [1, 2, 3, 4, 5].map((r) => levelForRank(r, { high: 1, medium: 2 })),
+      ['HIGH', 'MEDIUM', 'MEDIUM', 'LOW', 'LOW'],
+    );
+    assert.deepEqual([1, 2].map((r) => levelForRank(r, { high: 0, medium: 0 })), ['LOW', 'LOW'], 'all Low is allowed');
   });
   it('returns one breakdown row per ranked topic', () => {
     const r = run(p('price', 'print-quality', 'moq'));
@@ -78,7 +85,7 @@ describe('weights & levels', () => {
       [
         [1, 'price', 'HIGH', 100],
         [2, 'print-quality', 'HIGH', 80],
-        [3, 'moq', 'MEDIUM', 60],
+        [3, 'moq', 'HIGH', 60],
       ],
     );
     assert.equal(r.engine, 'priority-weighted');
@@ -120,8 +127,8 @@ describe('star ratings decide the winner', () => {
 
   it('only topics the parameter rates count; custom bubbles never do', () => {
     const world = [param('print-type', [{ label: 'A', stars: { price: 4 } }])];
-    const r = pick(run([{ key: 'custom:my-topic', label: 'Mine' }, ...p('delivery-type', 'price')], world), 'print-type')!;
-    assert.equal(r.recommended.stars, 4, 'unrated Delivery Type and the custom bubble don’t dilute it');
+    const r = pick(run([{ key: 'custom:my-topic', label: 'Mine' }, ...p('delivery-time', 'price')], world), 'print-type')!;
+    assert.equal(r.recommended.stars, 4, 'unrated Delivery Time and the custom bubble don’t dilute it');
     assert.deepEqual(
       r.recommended.ratings.map((x) => [x.key, x.rank]),
       [['price', 3]],
@@ -188,11 +195,11 @@ describe('star ratings decide the winner', () => {
 
 describe('every priority is listed, only the ranked ones count', () => {
   it('ranked first (with rank), then the other active topics in admin order (rank null); the fit is unchanged', () => {
-    const world = [param('print-type', [{ label: 'Flexo', stars: { price: 2, moq: 5, 'print-quality': 4, 'delivery-type': 3 } }])];
+    const world = [param('print-type', [{ label: 'Flexo', stars: { price: 2, moq: 5, 'print-quality': 4, 'delivery-time': 3 } }])];
     const topics = [
       { key: 'price', name: 'Price', sortOrder: 1, active: true },
       { key: 'moq', name: 'MOQ', sortOrder: 2, active: true },
-      { key: 'delivery-type', name: 'Delivery Type', sortOrder: 3, active: true },
+      { key: 'delivery-time', name: 'Delivery Time', sortOrder: 3, active: true },
       { key: 'print-quality', name: 'Print Quality', sortOrder: 5, active: true },
       { key: 'special-colour', name: 'Special Colour', sortOrder: 6, active: true },
       { key: 'hidden', name: 'Hidden', sortOrder: 7, active: false },
@@ -203,7 +210,7 @@ describe('every priority is listed, only the ranked ones count', () => {
       [
         [1, 'MOQ', 5],
         [2, 'Price', 2],
-        [null, 'Delivery Type', 3],
+        [null, 'Delivery Time', 3],
         [null, 'Print Quality', 4],
         [null, 'Special Colour', 0],
       ],

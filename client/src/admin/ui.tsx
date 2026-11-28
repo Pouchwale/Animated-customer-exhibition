@@ -199,6 +199,8 @@ export function NumberInput({
       max={max}
       step={step}
       disabled={disabled}
+      // The mouse wheel scrolls the page; it never changes the number.
+      onWheel={(e) => e.currentTarget.blur()}
       onChange={(e) => {
         const n = e.target.value === '' ? 0 : Number(e.target.value);
         if (!Number.isNaN(n)) onChange(n);

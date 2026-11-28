@@ -26,7 +26,7 @@ export function useSuggestions(selected: BubbleItem[]) {
   live.current.error = error;
 
   // Stable signature: only refetch when keys, order or labels actually change.
-  const signature = JSON.stringify(selected.map((b) => [b.key, b.name]));
+  const signature = JSON.stringify(selected.map((b) => [b.key, b.name, b.level]));
 
   // Pick up the admin's changes (ratings, options) when the customer comes back to the tab, and try again
   // as soon as the device is back online after a failure.
@@ -71,7 +71,7 @@ export function useSuggestions(selected: BubbleItem[]) {
     const ac = new AbortController();
     const timer = window.setTimeout(() => {
       publicApi
-        .suggest({ priorities: selected.map((b) => ({ key: b.key, label: b.name })) }, ac.signal)
+        .suggest({ priorities: selected.map((b) => ({ key: b.key, label: b.name, ...(b.level && { level: b.level }) })) }, ac.signal)
         .then((r) => {
           if (ac.signal.aborted) return; // a newer ranking is already on its way
           l.failures = 0;

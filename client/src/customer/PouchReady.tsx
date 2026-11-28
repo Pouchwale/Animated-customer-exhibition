@@ -356,7 +356,7 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
     >
       <div ref={backdrop} className="absolute inset-0 bg-ink/45 opacity-0" />
       <p className="sr-only" role="status">
-        All topics ranked. Your pouch is ready.
+        All topics sorted. Your pouch is ready.
       </p>
 
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 px-6">
@@ -416,7 +416,7 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
         </div>
 
         <button ref={action} type="button" className="pw-btn pw-btn-ghost opacity-0" onClick={() => finish.current(false)}>
-          See my recommendations <ArrowRight className="size-4" />
+          See my match <ArrowRight className="size-4" />
         </button>
       </div>
 

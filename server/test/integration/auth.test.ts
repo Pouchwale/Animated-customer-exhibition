@@ -179,24 +179,29 @@ describe('roles (real database)', () => {
   });
 
   it('an EDITOR can create, edit and hide topics, and read everything else', async () => {
-    const created = await h.api().post('/api/admin/parameters').set('Cookie', editor).send({ name: 'Eco Friendly', category: 'material', color: 'blue' });
+    // No category in the "New priority topic" form any more: the server fills in the default.
+    const created = await h.api().post('/api/admin/parameters').set('Cookie', editor).send({ name: 'Eco Friendly', color: 'blue' });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     assert.equal(created.body.key, 'eco-friendly');
+    assert.equal(created.body.category, 'quality');
     assert.equal(created.body.active, true);
     assert.equal(created.body.size, 2);
 
     const id = created.body.id as string;
-    const edited = await h.api().put(`/api/admin/parameters/${id}`).set('Cookie', editor).send({ name: 'Eco-friendly', description: 'Recyclable films', key: 'hacked' });
+    const edited = await h.api().put(`/api/admin/parameters/${id}`).set('Cookie', editor).send({ name: 'Eco-friendly', description: 'Recyclable films', key: 'eco' });
     assert.equal(edited.status, 200);
     assert.equal(edited.body.name, 'Eco-friendly');
-    assert.equal(edited.body.key, 'eco-friendly', 'the key cannot change');
+    assert.equal(edited.body.key, 'eco', 'the key can be renamed');
 
     const pub = async () => ((await h.api().get('/api/parameters')).body as { key: string }[]).map((p) => p.key);
-    assert.ok((await pub()).includes('eco-friendly'));
+    assert.ok((await pub()).includes('eco') && !(await pub()).includes('eco-friendly'));
+    // Renaming to a key another topic uses is refused; a key that isn't a slug is invalid.
+    assert.equal((await h.api().put(`/api/admin/parameters/${id}`).set('Cookie', editor).send({ key: 'price' })).status, 409);
+    assert.equal((await h.api().put(`/api/admin/parameters/${id}`).set('Cookie', editor).send({ key: 'Not A Key' })).status, 400);
     const hidden = await h.api().put(`/api/admin/parameters/${id}`).set('Cookie', editor).send({ active: false });
     assert.equal(hidden.status, 200);
     assert.equal(hidden.body.active, false);
-    assert.ok(!(await pub()).includes('eco-friendly'), 'hidden from customers');
+    assert.ok(!(await pub()).includes('eco'), 'hidden from customers');
 
     for (const path of ['/api/admin/parameters', '/api/admin/suggestion-parameters', '/api/admin/intro', '/api/admin/idle-logo']) {
       assert.equal((await h.api().get(path).set('Cookie', editor)).status, 200, path);

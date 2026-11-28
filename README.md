@@ -1,6 +1,6 @@
 # PouchWale Pouch Configurator
 
-Customers rank requirement topics (Price, MOQ, Delivery Type…) in priority order and get a recommended
+Customers rank requirement topics (Price, MOQ, Delivery Time…) in priority order and get a recommended
 option for each admin-defined parameter (Print Type, Material Type…), weighted by that ranking. Admins manage the
 topics, parameters, options and each option's star ratings in `/admin`, with no code changes.
 
@@ -87,6 +87,9 @@ the header next to Sign out (a key icon on phones).
 **Admin → Priority topics:** editors and admins can add, rename, reorder and hide topics. Only admins see **Delete**.
 Deleting a topic also deletes every star rating and reason for it, so the warning suggests hiding it instead
 (Edit → Hidden).
+- **Key:** can be changed in Edit. The topic's star ratings and reasons move to the new key automatically; a key another
+  topic uses is refused. (A customer ranking on a device at that moment may need to add the topic again.)
+- **No category:** the forms no longer ask for one (it never affected customers). New topics get the default.
 
 ## Scripts
 
@@ -104,27 +107,26 @@ Deleting a topic also deletes every star rating and reason for it, so the warnin
 
 ## How suggestions work
 
-Customers rank the topics one by one in Step 2: Price, MOQ, Delivery Type, Development Charges, Print
-Quality, Special Colour and Quantity Range. Step 3 then recommends one option for every recommendation
-parameter. For example, it may recommend Digital Printing under Print Type.
+Customers sort the topics into three sections in Step 2: **High**, **Medium** and **Low** (drag a bubble into a
+section; a tap puts it in Medium). Step 3 then recommends one option for every recommendation parameter. For example,
+it may recommend Digital Printing under Print Type.
 
 1. **Topics (priority list).** Managed in `/admin` → Priority topics: add, rename, order, show or hide (and, admins
    only, delete).
 2. **Parameters and options.** Admins create parameters such as Print Type or Material Type. Each has options
    such as Flexo, Gravure or Digital Printing. Every option is rated 1–5 stars on each topic, with the reason
    customers see. Parameters and options can be enabled or disabled and reordered.
-3. **Weights.** Each rank gets fixed points: 100, 80, 60, 40, 20, then 10. Higher-ranked topics therefore have
-   more influence.
-4. **Matching.** For each parameter, every option's stars on the customer's ranked topics are averaged, weighted by
-   those points. The best average wins. Ties go to the option with more stars on the customer's #1 topic, then #2,
-   and so on, then the admin's option order.
-5. **Why.** The customer sees the winner's stars and reason for each of their priorities, in their order, then
-   for the topics they didn't rank (for information only).
+3. **Tags.** Each option's stars become tags: 5★ = High, 2–4★ = Medium, 1★ = Low.
+4. **Matching.** For every topic the customer placed, an option scores 5 if its tag is the same as the customer's
+   section, 2.5 if it is one step away, 0 for High vs Low. Its score is the average (every topic counts the same). The
+   best match wins; ties go to more stars in total, then the admin's option order. Example: everything in Medium
+   recommends the option rated 2–4★ on every topic.
+5. **Why.** The customer sees the winner's stars and reason for each of their priorities, with their section, then
+   for the topics they didn't place (for information only).
 6. **Only active topics count.** A ranked topic that has since been hidden or deleted (for example on a page left
    open for hours) is ignored.
 
-Example: Price #1, MOQ #2, Print Quality #3 recommends **Flexo Printing** under Print Type: 4★ on Price, 3★ on MOQ
-and 5★ on Print Quality, 3.9 stars overall.
+The admin "Try it" panel still ranks topics (#1 counts most: 100, 80, 60, 40, 20, then 10 points).
 
 The engine lives in [server/src/engine/](server/src/engine/). It is a pure function with no database
 or HTTP code, behind a `SuggestionProvider` interface, so a future AI provider can plug in
@@ -154,7 +156,7 @@ Every load or reload of the customer site (and every kiosk **Start over**) opens
 | Zip opens | The zip pull is cut from the logo, runs across the screen like a zipper, and the screen opens along it: POUCH goes up, WALE goes down. |
 | Logo to tagline | The logo settles in; its tear tab lifts out, drops and becomes the underline of "Fueling brand growth through innovative pouches" as the words rise, then snaps back into the logo. |
 | Classic orbit | The original: pouches orbit the logo, burst out, and a circle closes onto the logo. |
-| Take turns (default) | Each load plays the next of the first three. |
+| Take turns (default) | Each load plays the next intro, all five in order (Pouches, Logo from bubbles, Zip, Logo to tagline, Classic). |
 
 Each style has a **Preview** link (`/?intro=pouches|dots|zip|tagline|classic`). The page loads underneath the intro, so the
 "bubbles" styles can land exactly on the real bubbles. If the bubbles aren't ready in time, the intro ends the classic way.

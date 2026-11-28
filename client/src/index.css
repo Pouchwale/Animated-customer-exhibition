@@ -56,6 +56,16 @@
 }
 
 @layer base {
+  /* Number fields: no up/down arrows (type the number instead). */
+  input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
   html {
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
@@ -206,74 +216,3 @@
   }
 }
 
-/*
-  Header logo (HeaderLogo.tsx): the pink logo file is only the shape (a mask); the colour underneath cycles
-  pink → blue → orange → pink. 12s loop: each brand colour holds 2.5s (exact: #fe4587, #149eda, #ff561d), then blends
-  into the next over 1.5s. The blends go round the colour wheel (OKLCH, shortest way: pink→magenta→violet→blue,
-  blue→violet→magenta→pink→orange, orange→coral→pink), so every in-between shade stays bright: a straight mix of
-  blue and orange would pass through grey. Fine steps with eased spacing and linear timing between them: smooth,
-  and the same in every browser. Generated from the brand colours; see the stops below.
-*/
-.pw-logo-cycle {
-  background-color: color(srgb 0.99608 0.27059 0.52941);
-  -webkit-mask: url('/logo-pink.png') center / contain no-repeat;
-  mask: url('/logo-pink.png') center / contain no-repeat;
-  animation: pw-logo-cycle 12s linear infinite;
-}
-@keyframes pw-logo-cycle {
-  0% { background-color: color(srgb 0.99608 0.27059 0.52941); } /* pink #fe4587 */
-  20.833% { background-color: color(srgb 0.99608 0.27059 0.52941); } /* pink holds */
-  21.666% { background-color: oklch(0.6759 0.2228 2.64); }
-  22.5% { background-color: oklch(0.6754 0.22 358.48); }
-  23.333% { background-color: oklch(0.6746 0.2155 351.76); }
-  24.166% { background-color: oklch(0.6736 0.2094 342.76); }
-  25% { background-color: oklch(0.6723 0.2021 331.88); }
-  25.833% { background-color: oklch(0.6709 0.1938 319.59); }
-  26.666% { background-color: oklch(0.6693 0.185 306.43); }
-  27.5% { background-color: oklch(0.6678 0.1759 292.98); }
-  28.333% { background-color: oklch(0.6662 0.167 279.82); }
-  29.166% { background-color: oklch(0.6648 0.1587 267.54); }
-  30% { background-color: oklch(0.6635 0.1514 256.65); }
-  30.833% { background-color: oklch(0.6625 0.1453 247.65); }
-  31.666% { background-color: oklch(0.6617 0.1408 240.93); }
-  32.5% { background-color: oklch(0.6612 0.138 236.77); }
-  33.333% { background-color: color(srgb 0.07843 0.61961 0.8549); } /* blue #149eda */
-  54.167% { background-color: color(srgb 0.07843 0.61961 0.8549); } /* blue holds */
-  55% { background-color: oklch(0.6612 0.1379 237.13); }
-  55.834% { background-color: oklch(0.6617 0.1404 242.35); }
-  56.667% { background-color: oklch(0.6626 0.1444 250.79); }
-  57.5% { background-color: oklch(0.6638 0.1498 262.09); }
-  58.334% { background-color: oklch(0.6652 0.1564 275.75); }
-  59.167% { background-color: oklch(0.6668 0.1637 291.18); }
-  60% { background-color: oklch(0.6685 0.1716 307.7); }
-  60.834% { background-color: oklch(0.6703 0.1797 324.58); }
-  61.667% { background-color: oklch(0.672 0.1876 341.1); }
-  62.5% { background-color: oklch(0.6736 0.1949 356.53); }
-  63.334% { background-color: oklch(0.675 0.2015 10.19); }
-  64.167% { background-color: oklch(0.6762 0.2069 21.49); }
-  65% { background-color: oklch(0.6771 0.2109 29.93); }
-  65.834% { background-color: oklch(0.6776 0.2134 35.15); }
-  66.667% { background-color: color(srgb 1 0.33725 0.11373); } /* orange #ff561d */
-  87.5% { background-color: color(srgb 1 0.33725 0.11373); } /* orange holds */
-  88.333% { background-color: oklch(0.6778 0.2143 36.55); }
-  89.167% { background-color: oklch(0.6778 0.2147 35.49); }
-  90% { background-color: oklch(0.6777 0.2152 33.77); }
-  90.833% { background-color: oklch(0.6775 0.2158 31.48); }
-  91.667% { background-color: oklch(0.6774 0.2166 28.7); }
-  92.5% { background-color: oklch(0.6772 0.2175 25.56); }
-  93.333% { background-color: oklch(0.677 0.2185 22.2); }
-  94.167% { background-color: oklch(0.6769 0.2195 18.76); }
-  95% { background-color: oklch(0.6767 0.2205 15.4); }
-  95.833% { background-color: oklch(0.6765 0.2214 12.26); }
-  96.667% { background-color: oklch(0.6764 0.2222 9.48); }
-  97.5% { background-color: oklch(0.6763 0.2229 7.18); }
-  98.333% { background-color: oklch(0.6762 0.2234 5.47); }
-  99.167% { background-color: oklch(0.6761 0.2237 4.41); }
-  100% { background-color: color(srgb 0.99608 0.27059 0.52941); } /* pink again */
-}
-/* Reduced motion: plain pink (the rule above would otherwise turn the loop into a fast flicker). */
-@media (prefers-reduced-motion: reduce) {
-  .pw-logo-cycle {
-    animation: none !important;
-  }
-}

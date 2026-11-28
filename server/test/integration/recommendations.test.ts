@@ -330,6 +330,21 @@ describe('recommendation data', () => {
 
 // ---- cascade --------------------------------------------------------------------------------------------
 
+describe('renaming a topic key', () => {
+  it('keeps its star ratings (they follow the new key) and recommendations use the new key', async () => {
+    const t = await topic('rename-me');
+    const p = await param('Rename Test', [{ label: 'Only', stars: { 'rename-me': 4 } }]);
+    const renamed = await put(`/api/admin/parameters/${t.id}`, { key: 'renamed' });
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+    assert.equal(renamed.body.key, 'renamed');
+    const ratings = await dbRatings(p.options[0]!.id);
+    assert.deepEqual(ratings.map((r) => [r.topicKey, r.stars]), [['renamed', 4]], 'the rating moved to the new key');
+    const rec = recFor(await suggest(['renamed']), p.key);
+    assert.equal(rec?.recommended.label, 'Only', 'ranking the new key recommends as before');
+    assert.equal(recFor(await suggest(['rename-me']), p.key), undefined, 'the old key no longer counts');
+  });
+});
+
 describe('cascade', () => {
   it('an ADMIN deleting a topic removes its ratings and nothing else', async () => {
     const t = await h.prisma.parameter.findUniqueOrThrow({ where: { key: 'special-colour' } });
