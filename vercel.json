@@ -4,6 +4,7 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "client/dist",
+  "regions": ["hnd1"],
   "functions": {
     "api/index.mjs": {
       "maxDuration": 15,
