@@ -9,7 +9,6 @@ export function SoundToggle() {
   // starts with the first touch, click or key.
   useEffect(() => armSound(), []);
   if (!soundSupported()) return null;
-  const label = on ? 'Sound on' : 'Sound off';
   const Icon = on ? Volume2 : VolumeX;
   return (
     <button
@@ -19,11 +18,9 @@ export function SoundToggle() {
       aria-label="Sound"
       // Switched on inside the tap itself: iPad Safari only starts audio from a user gesture.
       onClick={() => setSoundOn(!on)}
-      className="pw-btn pw-btn-ghost !py-1.5 whitespace-nowrap aria-pressed:bg-pw-yellow-tint max-lg:!px-3"
+      className="pw-btn pw-btn-ghost size-11 !p-0 aria-pressed:bg-pw-yellow"
     >
       <Icon className="size-4" aria-hidden />
-      {/* Icon only below lg (phones, iPad portrait): the header is crowded there. */}
-      <span className="hidden lg:inline">{label}</span>
     </button>
   );
 }

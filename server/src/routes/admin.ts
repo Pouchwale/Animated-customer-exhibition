@@ -138,3 +138,4 @@ adminRouter.get('/intro', async (_req, res) => {
 adminRouter.put('/intro', requireRole('ADMIN'), async (req, res) => {
   res.json(await saveIntroSettings(parseBody(introSettingsSchema, req)));
 });
+

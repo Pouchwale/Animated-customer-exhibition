@@ -31,9 +31,9 @@ export function KioskControls() {
   return (
     <div className="relative flex items-center gap-2">
       {mode.kiosk && (
-        <button type="button" onClick={restart} className="pw-btn pw-btn-ghost !py-1.5">
-          {/* Icon only on phones, where the header also holds Tilt and Sound (names stay for screen readers). */}
-          <RotateCcw className="size-4" /> <span className="sr-only sm:not-sr-only">Start over</span>
+        <button type="button" onClick={restart} className="pw-btn pw-btn-ghost size-11 !p-0">
+          {/* Round icon buttons in the top bar (the names stay for screen readers). */}
+          <RotateCcw className="size-4" /> <span className="sr-only">Start over</span>
         </button>
       )}
       {/* In full screen, the floating Exit button (FullscreenExitButton) takes over. */}
@@ -44,8 +44,8 @@ export function KioskControls() {
         </span>
       )}
       {!mode.standalone && !mode.fullscreen && (
-        <button type="button" onClick={goFullscreen} className="pw-btn pw-btn-primary !py-1.5">
-          <Maximize2 className="size-4" /> <span className="sr-only sm:not-sr-only">Full screen</span>
+        <button type="button" onClick={goFullscreen} className="pw-btn pw-btn-primary size-11 !p-0">
+          <Maximize2 className="size-4" /> <span className="sr-only">Full screen</span>
         </button>
       )}
 

@@ -171,13 +171,17 @@ describe('validation (no database)', () => {
 describe('update schemas', () => {
   it('do not inject defaults for omitted fields (partial updates must not reset data)', async () => {
     const v = await import('./validation.js');
-    assert.deepEqual(v.parameterUpdateSchema.parse({ name: 'X', key: 'ignored', id: 'ignored' }), { name: 'X' });
+    assert.deepEqual(v.parameterUpdateSchema.parse({ name: 'X', id: 'ignored' }), { name: 'X' });
+    // A topic's key can be renamed (its star ratings follow it); it must still be a valid key.
+    assert.deepEqual(v.parameterUpdateSchema.parse({ key: 'eco-friendly' }), { key: 'eco-friendly' });
+    assert.equal(v.parameterUpdateSchema.safeParse({ key: 'Not A Key' }).success, false);
     assert.deepEqual(v.suggestionOptionUpdateSchema.parse({ label: 'L' }), { label: 'L' });
     assert.deepEqual(v.suggestionParameterUpdateSchema.parse({ name: 'N' }), { name: 'N' });
     // …while create schemas still fill defaults.
-    const created = v.parameterCreateSchema.parse({ name: 'N', category: 'quality', color: 'pink' });
+    const created = v.parameterCreateSchema.parse({ name: 'N', color: 'pink' });
     assert.equal(created.size, 2);
     assert.equal(created.active, true);
+    assert.equal(created.category, 'quality', 'the new-topic form has no category any more');
   });
 });
 

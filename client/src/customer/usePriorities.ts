@@ -1,11 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Parameter } from '@pw/shared';
+import { DEFAULT_PRIORITY_LEVELS, levelForRank, type Parameter, type PriorityLevel } from '@pw/shared';
 import { customerErrorText, publicApi, retryDelay } from '../api/client';
-import { PRIORITIES_STORAGE_KEY as STORAGE_KEY, fromParameter, type BubbleItem } from './model';
+import { PRIORITIES_STORAGE_KEY as STORAGE_KEY, SECTIONS, fromParameter, type BubbleItem } from './model';
 
-/** What is kept between visits on this device: the ranking. */
+/** What is kept between visits on this device: the topics in Step 2 and their sections. */
 interface Saved {
   order: string[];
+  /** Each topic's section (High / Medium / Low). */
+  levels?: Record<string, PriorityLevel>;
+}
+
+const isLevel = (v: unknown): v is PriorityLevel => typeof v === 'string' && (SECTIONS as readonly string[]).includes(v);
+
+/** The list is kept grouped High → Medium → Low (stable within a section). */
+function grouped(order: string[], levels: Record<string, PriorityLevel>): string[] {
+  return SECTIONS.flatMap((l) => order.filter((k) => levels[k] === l));
+}
+
+/** A section for every key (a list ranked before sections existed: its rank decides, 3 High / 3 Medium). */
+function withLevels(order: string[], levels: Record<string, PriorityLevel>): Record<string, PriorityLevel> {
+  const next: Record<string, PriorityLevel> = {};
+  order.forEach((k, i) => (next[k] = levels[k] ?? levelForRank(i + 1, DEFAULT_PRIORITY_LEVELS)));
+  return next;
 }
 
 /** The priority the customer last added, moved or removed; `n` counts up with every touch. */
@@ -19,7 +35,9 @@ function loadSaved(): Saved {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<Saved>;
-      return { order: Array.isArray(parsed.order) ? parsed.order : [] };
+      const order = Array.isArray(parsed.order) ? parsed.order : [];
+      const levels = Object.fromEntries(Object.entries(parsed.levels ?? {}).filter(([, v]) => isLevel(v)));
+      return { order, levels };
     }
   } catch {
     // Storage blocked or corrupt — start fresh.
@@ -29,13 +47,16 @@ function loadSaved(): Saved {
 
 /**
  * All customer-side state: which bubbles exist (named in the admin panel)
- * and the ranked order in the workspace (index 0 = priority 1).
+ * and which Step 2 section (High / Medium / Low) each chosen topic is in.
  */
 export function usePriorities() {
   const [parameters, setParameters] = useState<Parameter[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saved] = useState(loadSaved);
-  const [order, setOrder] = useState<string[]>(saved.order);
+  const [levels, setLevels] = useState<Record<string, PriorityLevel>>(() => withLevels(saved.order, saved.levels ?? {}));
+  const [order, setOrder] = useState<string[]>(() => grouped(saved.order, levels));
+  const levelsRef = useRef(levels);
+  levelsRef.current = levels;
   const [touched, setTouched] = useState<Touched | null>(null);
   const orderRef = useRef(order);
   orderRef.current = order;
@@ -91,14 +112,20 @@ export function usePriorities() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ order } satisfies Saved));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ order, levels } satisfies Saved));
     } catch {
       // Non-critical convenience only.
     }
-  }, [order]);
+  }, [order, levels]);
 
-  /** Every bubble, as the admin set it up. */
-  const bubbles = useMemo<BubbleItem[]>(() => (parameters ?? []).map(fromParameter), [parameters]);
+  /**
+   * Every bubble, as the admin set it up. Step 1 is a yellow block, so yellow topics show as orange on the customer
+   * page (the admin's setting is unchanged).
+   */
+  const bubbles = useMemo<BubbleItem[]>(
+    () => (parameters ?? []).map(fromParameter).map((b) => (b.color === 'yellow' ? { ...b, color: 'orange' as const } : b)),
+    [parameters],
+  );
 
   const byKey = useMemo(() => new Map(bubbles.map((b) => [b.key, b])), [bubbles]);
 
@@ -111,17 +138,42 @@ export function usePriorities() {
     });
   }, [parameters, byKey]);
 
-  const selected = useMemo(() => order.map((k) => byKey.get(k)).filter((b): b is BubbleItem => !!b), [order, byKey]);
+  const selected = useMemo(
+    () =>
+      order
+        .map((k) => byKey.get(k))
+        .filter((b): b is BubbleItem => !!b)
+        .map((b) => ({ ...b, level: levels[b.key] ?? 'MEDIUM' })),
+    [order, byKey, levels],
+  );
 
-  const add = useCallback((key: string, atIndex?: number) => {
-    if (!orderRef.current.includes(key)) touch(key);
-    setOrder((prev) => {
-      if (prev.includes(key)) return prev; // no duplicates
-      const next = [...prev];
-      next.splice(atIndex ?? next.length, 0, key);
-      return next;
-    });
-  }, [touch]);
+  /** Put a topic in a section (at the end of it). */
+  const placeIn = useCallback((key: string, level: PriorityLevel) => {
+    const nextLevels = { ...levelsRef.current, [key]: level };
+    levelsRef.current = nextLevels;
+    setLevels(nextLevels);
+    setOrder((prev) => grouped([...prev.filter((k) => k !== key), key], nextLevels));
+  }, []);
+
+  /** Add a topic to Step 2, in Medium unless a section is given. */
+  const add = useCallback(
+    (key: string, level: PriorityLevel = 'MEDIUM') => {
+      if (orderRef.current.includes(key)) return; // no duplicates
+      touch(key);
+      placeIn(key, level);
+    },
+    [touch, placeIn],
+  );
+
+  /** Move a topic in Step 2 to another section. */
+  const setLevel = useCallback(
+    (key: string, level: PriorityLevel) => {
+      if (!orderRef.current.includes(key) || levelsRef.current[key] === level) return;
+      touch(key);
+      placeIn(key, level);
+    },
+    [touch, placeIn],
+  );
 
   const remove = useCallback(
     (key: string) => {
@@ -132,17 +184,6 @@ export function usePriorities() {
   );
   const clear = useCallback(() => setOrder([]), []);
 
-  const move = useCallback((from: number, to: number) => {
-    const key = orderRef.current[from];
-    if (key && from !== to) touch(key);
-    setOrder((prev) => {
-      if (from === to || from < 0 || to < 0 || from >= prev.length || to >= prev.length) return prev;
-      const next = [...prev];
-      const [item] = next.splice(from, 1);
-      next.splice(to, 0, item);
-      return next;
-    });
-  }, [touch]);
 
   return {
     loading: parameters === null && !loadError,
@@ -155,7 +196,7 @@ export function usePriorities() {
     add,
     remove,
     clear,
-    move,
+    setLevel,
     touched,
   };
 }

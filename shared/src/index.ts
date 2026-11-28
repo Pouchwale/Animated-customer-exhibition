@@ -49,7 +49,7 @@ export interface Parameter {
 
 // ---------------------------------------------------------------------------
 // Priority-based recommendations
-//   Topics (the `Parameter` bubbles: Price, MOQ, Delivery Type, …) are ranked by the customer.
+//   Topics (the `Parameter` bubbles: Price, MOQ, Delivery Time, …) are ranked by the customer.
 //   Recommendation parameters (Print Type, Material Type, …) and their options are set up by the
 //   admin, who rates every option 1–5 stars per topic. For each parameter the option that best fits
 //   the customer's ranking is recommended; higher-ranked topics count for more.
@@ -61,6 +61,12 @@ export interface PriorityInput {
   key: string;
   /** Label as the customer sees it (may be renamed). */
   label: string;
+  /**
+   * The section the customer put it in (Step 2 High / Medium / Low). When given, options are matched by tag:
+   * each option's stars become High / Medium / Low (ratingLevel) and the best match with the customer's sections
+   * wins. Without it, the rank decides (higher-ranked topics count for more).
+   */
+  level?: PriorityLevel;
 }
 
 export interface SuggestionRequest {
@@ -68,6 +74,13 @@ export interface SuggestionRequest {
 }
 
 export type PriorityLevel = 'HIGH' | 'MEDIUM' | 'LOW';
+
+/** In a ranked list (no sections): how many top ranks count as HIGH, then MEDIUM; the rest are LOW. Labels only. */
+export interface PriorityLevels {
+  high: number;
+  medium: number;
+}
+export const DEFAULT_PRIORITY_LEVELS: PriorityLevels = { high: 3, medium: 3 };
 
 /** How well an option serves one priority topic: 1–5 stars, and the reason customers see. */
 export interface OptionRating {
@@ -133,6 +146,8 @@ export const RATING_LIMITS = { maxStars: 5, reasonMax: 140 } as const;
 export interface PriorityRating {
   /** The customer's rank (1-based), or null when it isn't in their list: shown for information, doesn't count. */
   rank: number | null;
+  /** The section the customer put it in, when they used sections. */
+  level?: PriorityLevel;
   key: string;
   label: string;
   /** 0 = this option isn't rated on it. */
@@ -209,27 +224,51 @@ export const PRIORITY_WEIGHTS = [100, 80, 60, 40, 20] as const;
 /** Points for any rank beyond PRIORITY_WEIGHTS. */
 export const FALLBACK_WEIGHT = 10;
 
+/** A 1–5 star rating as a tag: 5 = High, 1 = Low, 2–4 = Medium (0 = not rated → null). */
+export function ratingLevel(stars: number): PriorityLevel | null {
+  if (stars <= 0) return null;
+  if (stars >= 5) return 'HIGH';
+  if (stars <= 1) return 'LOW';
+  return 'MEDIUM';
+}
+
 /** Points for a 1-based rank. */
 export function weightForRank(rank: number): number {
   return PRIORITY_WEIGHTS[rank - 1] ?? FALLBACK_WEIGHT;
 }
 
 /** Ranks 1–2 are HIGH, 3–4 MEDIUM, the rest LOW (shown in Step 2). */
-export function levelForRank(rank: number): PriorityLevel {
-  if (rank <= 2) return 'HIGH';
-  if (rank <= 4) return 'MEDIUM';
+export function levelForRank(rank: number, levels: PriorityLevels = DEFAULT_PRIORITY_LEVELS): PriorityLevel {
+  if (rank <= levels.high) return 'HIGH';
+  if (rank <= levels.high + levels.medium) return 'MEDIUM';
   return 'LOW';
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
+const LEVEL_INDEX: Record<PriorityLevel, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 };
+
 /**
- * The recommendation for every enabled parameter, from the customer's ranking (array order = priority).
- * Pure (never changes its inputs), so the server and the admin "Try it" use the very same rules:
- * - an option's fit = Σ weight(rank) × stars ÷ Σ weight(rank) over the customer's ranked topics that count and that
- *   any enabled option of the parameter is rated on (a topic the option isn't rated on counts as 0 stars);
- * - best fit wins; ties go to more stars on the customer's higher-ranked topic, then to admin order;
- * - a parameter none of the counted topics is rated on is left out.
+ * How well an option's rating matches the section the customer chose, on a 0–5 scale: same tag 5, one step apart
+ * (High vs Medium, Medium vs Low) 2.5, High vs Low 0. Not rated: 0.
+ */
+export function tagMatch(section: PriorityLevel, stars: number): number {
+  const tag = ratingLevel(stars);
+  if (!tag) return 0;
+  return 5 * (1 - Math.abs(LEVEL_INDEX[section] - LEVEL_INDEX[tag]) / 2);
+}
+
+/**
+ * The recommendation for every enabled parameter. Pure (never changes its inputs), so the server and the admin
+ * "Try it" use the very same rules. Only the customer's topics that count and that any enabled option of the
+ * parameter is rated on are used; a parameter none of them is rated on is left out.
+ *
+ * Sections (Step 2 High / Medium / Low, `level` given): tag matching. Each option's stars become tags (5 = High,
+ * 1 = Low, 2–4 = Medium); its fit = the average tagMatch over the customer's topics (every topic counts the same).
+ * Best match wins; ties go to more stars overall, then to admin order.
+ *
+ * Ranking (no `level`, e.g. the admin "Try it"): fit = Σ weight(rank) × stars ÷ Σ weight(rank) (a topic the option
+ * isn't rated on counts as 0 stars); ties go to more stars on the customer's higher-ranked topic, then admin order.
  */
 export function recommend(
   parameters: SuggestionParameter[],
@@ -241,12 +280,15 @@ export function recommend(
    */
   allTopics?: RecommendTopic[],
 ): Pick<SuggestionResult, 'breakdown' | 'recommendations'> {
-  const ranked = priorities.map((p, i) => ({ rank: i + 1, key: p.key, label: p.label, weight: weightForRank(i + 1) }));
+  // Sections: every topic counts the same (matched by tag). Ranking: the rank decides its weight.
+  const sectioned = priorities.some((p) => p.level);
+  const weightOf = (rank: number) => (sectioned ? 1 : weightForRank(rank));
+  const ranked = priorities.map((p, i) => ({ rank: i + 1, key: p.key, label: p.label, level: p.level ?? (sectioned ? ('MEDIUM' as const) : undefined), weight: weightOf(i + 1) }));
   const breakdown: PriorityBreakdown[] = ranked.map((t) => ({
     rank: t.rank,
     key: t.key,
     label: t.label,
-    level: levelForRank(t.rank),
+    level: t.level ?? levelForRank(t.rank),
     weight: t.weight,
   }));
 
@@ -254,7 +296,7 @@ export function recommend(
   // Topics that don't count are skipped and the rest renumbered: a hidden #1 makes the customer's #2 their #1
   // (full weight), as if the hidden topic had never been ranked.
   const counted = active
-    ? ranked.filter((t) => active.has(t.key)).map((t, i) => ({ ...t, rank: i + 1, weight: weightForRank(i + 1) }))
+    ? ranked.filter((t) => active.has(t.key)).map((t, i) => ({ ...t, rank: i + 1, weight: weightOf(i + 1) }))
     : ranked;
   // The active topics the customer didn't rank, in admin order: shown too, but they don't count.
   const rankedKeys = new Set(priorities.map((p) => p.key));
@@ -273,13 +315,16 @@ export function recommend(
         const byKey = new Map(o.ratings.map((r) => [r.topicKey, r]));
         const ratings: PriorityRating[] = topics.map((t) => {
           const r = byKey.get(t.key);
-          return { rank: t.rank, key: t.key, label: t.label, stars: r?.stars ?? 0, reason: r?.reason ?? null };
+          return { rank: t.rank, ...(t.level && { level: t.level }), key: t.key, label: t.label, stars: r?.stars ?? 0, reason: r?.reason ?? null };
         });
-        const fit = ratings.reduce((sum, r, i) => sum + topics[i]!.weight * r.stars, 0) / total;
-        return { o, byKey, ratings, stars: round1(fit), fit };
+        const points = (r: PriorityRating) => (r.level ? tagMatch(r.level, r.stars) : r.stars);
+        const fit = ratings.reduce((sum, r, i) => sum + topics[i]!.weight * points(r), 0) / total;
+        const allStars = ratings.reduce((sum, r) => sum + r.stars, 0);
+        return { o, byKey, ratings, stars: round1(fit), fit, allStars };
       })
       .sort((a, b) => {
         if (b.fit !== a.fit) return b.fit - a.fit;
+        if (sectioned && b.allStars !== a.allStars) return b.allStars - a.allStars;
         for (let i = 0; i < topics.length; i++) {
           const d = b.ratings[i]!.stars - a.ratings[i]!.stars;
           if (d !== 0) return d;
@@ -349,8 +394,8 @@ export const isIntroStyle = (v: unknown): v is IntroStyle => (INTRO_STYLES as re
 export const INTRO_CHOICES = ['rotate', ...INTRO_STYLES] as const;
 export type IntroChoice = (typeof INTRO_CHOICES)[number];
 export const isIntroChoice = (v: unknown): v is IntroChoice => (INTRO_CHOICES as readonly unknown[]).includes(v);
-/** Styles "rotate" takes turns between. */
-export const ROTATING_INTROS: readonly IntroStyle[] = ['pouches', 'dots', 'zip'];
+/** Styles "rotate" takes turns between, in this order: all of them, one per load. */
+export const ROTATING_INTROS: readonly IntroStyle[] = INTRO_STYLES;
 
 export interface IntroSettings {
   style: IntroChoice;

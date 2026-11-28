@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AnimatePresence,
   animate,
@@ -9,15 +9,16 @@ import {
   type MotionValue,
   type Variants,
 } from 'motion/react';
-import { ArrowDown, ArrowUp, ChevronDown, RotateCcw, SearchX, Sparkles } from 'lucide-react';
-import { weightForRank, type ParameterRecommendation, type PriorityRating, type ScoredOption, type SuggestionResult } from '@pw/shared';
+import { ArrowDown, ArrowUp, RotateCcw, SearchX, Sparkles } from 'lucide-react';
+import { type ParameterRecommendation, type PriorityRating, type ScoredOption, type SuggestionResult } from '@pw/shared';
 import { DUR, EASE, SPRING, T } from '../motion';
+import { StepHead } from './StepHead';
 import type { Touched } from './usePriorities';
 
 /**
- * Step 3: for every recommendation parameter the admin set up (Print Type, Material Type, …), the option
- * whose star ratings best fit the customer's Step 2 ranking (higher-ranked topics count more), and why:
- * its stars and reason on each of the customer's priorities.
+ * Step 3, "Your match" (the blue block): for every recommendation parameter the admin set up (Print Type, …), the
+ * option whose star ratings best fit how the customer sorted the topics in Step 2, and why: its stars and reason on
+ * each of their topics. It never scrolls: when the column is short, the card tightens itself (see useFitLevel).
  */
 
 const reveal: Variants = {
@@ -48,7 +49,6 @@ const rowIn: Variants = {
 /** The pick's name rolls up into place (and the old one rolls out the top), like a departures board. */
 const maskIn: Variants = { out: {}, in: {} };
 const nameRoll: Variants = { out: { y: '110%' }, in: { y: 0, transition: SPRING.settle } };
-const captionIn: Variants = { out: { opacity: 0 }, in: { opacity: 1, transition: T.enter } };
 const starIn: Variants = { out: { opacity: 0, scale: 0.5 }, in: { opacity: 1, scale: 1, transition: SPRING.settle } };
 /** Rows moving to a new place when the ranking changes. */
 const GLIDE = { layout: SPRING.settle };
@@ -64,7 +64,14 @@ const BADGE_MS = 2200;
  * (a transform-based layout animation) instead of swapping. Its content fades in once the shape has settled.
  * It is measured only when `box` changes (what it shows), not on every render of the page around it.
  */
-const morph = (box: MorphBox) => ({ layoutId: 'step3-box', layoutDependency: box, transition: { layout: SPRING.morph }, style: { borderRadius: 24 } });
+const morph = (box: MorphBox) => ({
+  layoutId: 'step3-box',
+  layoutDependency: box,
+  transition: { layout: SPRING.morph },
+  // Every state of the box is a white card with the large stamp (--shadow-stamp-lg). Radius and shadow are inline so
+  // motion scale-corrects them while the box resizes; from a class they'd stretch with it and leave a lopsided corner.
+  style: { borderRadius: 24, boxShadow: '8px 8px 0px 0px #111111' },
+});
 /** What the morphing box shows: its view and the data behind it. A new object only when one of them changes. */
 type MorphBox = { view: 'placeholder' | 'skeleton' | 'error' | 'empty' | 'result' | 'result-failed'; data: SuggestionResult | null };
 
@@ -104,34 +111,39 @@ export const Suggestions = memo(function Suggestions({ data, stale = false, load
             ? 'result-failed'
             : 'result';
   const box = useMemo<MorphBox>(() => ({ view, data }), [view, data]);
+  const sectionRef = useRef<HTMLElement>(null);
+  // Step 3 never scrolls: if the card is taller than the column, it tightens step by step.
+  const fit = useFitLevel(sectionRef, box);
+  const updating = (
+    <AnimatePresence>
+      {loading && hasPriorities && (
+        <motion.span
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: T.enter }}
+          exit={{ opacity: 0, transition: T.exit }}
+          className="flex shrink-0 items-center gap-1.5 self-start text-[11px] font-extrabold uppercase tracking-wider text-ink"
+        >
+          <span className="size-2 animate-ping rounded-full bg-pw-pink" /> Updating
+        </motion.span>
+      )}
+    </AnimatePresence>
+  );
   return (
-    <section aria-labelledby="suggest-title" aria-busy={loading} className="@container">
-      <header className="mb-3 flex items-end justify-between gap-3 short:mb-2">
-        <div>
-          <p className="pw-eyebrow text-pw-orange">Step 3</p>
-          <h2 id="suggest-title" className="pw-display text-2xl @max-[230px]:text-xl">
-            Your recommendations
-          </h2>
-        </div>
-        <AnimatePresence>
-          {loading && hasPriorities && (
-            <motion.span
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1, transition: T.enter }}
-              exit={{ opacity: 0, transition: T.exit }}
-              className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-ink-3"
-            >
-              <span className="size-2 animate-ping rounded-full bg-pw-pink" /> Updating
-            </motion.span>
-          )}
-        </AnimatePresence>
-      </header>
+    <section ref={sectionRef} aria-labelledby="suggest-title" aria-busy={loading} className="@container">
+      <StepHead
+        n={3}
+        id="suggest-title"
+        title="Your match"
+        sub={data ? 'Updates live with every move.' : 'The best pouch for your priorities.'}
+        onBlue
+        action={updating}
+      />
 
       {failed && (
         <motion.p
           initial={{ opacity: 0 }}
           animate={{ opacity: 1, transition: T.enter }}
-          className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-bold text-ink-2"
+          className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-bold text-ink"
         >
           <span role="status">Couldn’t update — showing your previous result.</span>
           <button type="button" className="pw-btn-quiet" onClick={onRetry}>
@@ -143,7 +155,7 @@ export const Suggestions = memo(function Suggestions({ data, stale = false, load
       {view === 'placeholder' ? (
         <Placeholder box={box} />
       ) : view === 'error' ? (
-        <motion.div {...morph(box)} className="rounded-3xl border-2 border-ink p-5 text-sm font-bold">
+        <motion.div {...morph(box)} className="rounded-3xl border-[3px] border-ink bg-paper p-5 text-sm font-bold">
           <FadeIn>
             <p role="alert">{error}</p>
             <button type="button" className="pw-btn pw-btn-ghost mt-3" onClick={onRetry}>
@@ -156,9 +168,9 @@ export const Suggestions = memo(function Suggestions({ data, stale = false, load
       ) : view === 'empty' ? (
         <NoMatch box={box} />
       ) : (
-        <ol className={['space-y-4 transition-opacity', 'duration-250', loading || stale ? 'opacity-70' : 'opacity-100'].join(' ')}>
+        <ol className={['space-y-5 transition-opacity', 'duration-250', loading || stale ? 'opacity-70' : 'opacity-100'].join(' ')}>
           {data.recommendations.map((r, i) => (
-            <RecommendationCard key={r.parameterId} rec={r} index={i} flash={flash} box={box} />
+            <MatchCard key={r.parameterId} rec={r} index={i} flash={flash} box={box} fit={fit} />
           ))}
         </ol>
       )}
@@ -166,13 +178,28 @@ export const Suggestions = memo(function Suggestions({ data, stale = false, load
   );
 });
 
+/** Before anything is sorted: the thinking character from the brochure, and what to do. */
 function Placeholder({ box }: { box: MorphBox }) {
   return (
-    <motion.div {...morph(box)} className="rounded-3xl border-2 border-dashed border-ink/30 p-6 text-center">
+    <motion.div
+      {...morph(box)}
+      className="flex flex-col items-center justify-center rounded-3xl border-[3px] border-ink bg-paper p-5 text-center sm:p-6 lg:min-h-[460px] short:min-h-0"
+    >
       <FadeIn>
-        <Sparkles className="mx-auto size-6 text-pw-pink" />
-        <p className="pw-display mt-2 text-lg">Your recommendations show up here</p>
-        <p className="mt-1 text-sm font-semibold text-ink-2">Rank the topics in Step 2, one by one — your #1 counts the most.</p>
+        <img
+          src="/brand/thinker.png"
+          alt=""
+          width={520}
+          height={540}
+          draggable={false}
+          className="mx-auto w-full max-w-[230px] rounded-2xl border-[3px] border-ink short:max-w-[170px]"
+        />
+        <p className="pw-display mt-5 text-[30px] sm:text-[34px] short:mt-4 short:text-[26px] @max-[260px]:text-[24px]">
+          Your match
+          <br />
+          shows up here
+        </p>
+        <p className="mt-2 text-[15px] font-bold">Sort one topic and your result appears right away.</p>
       </FadeIn>
     </motion.div>
   );
@@ -184,12 +211,12 @@ function NoMatch({ box }: { box: MorphBox }) {
       {...morph(box)}
       initial={false}
       animate={{ opacity: 1, y: 0 }}
-      className="rounded-3xl border-2 border-dashed border-ink/30 p-6 text-center"
+      className="rounded-3xl border-[3px] border-ink bg-paper p-6 text-center"
     >
       <FadeIn>
         <SearchX className="mx-auto size-6 text-pw-orange" />
         <p className="pw-display mt-2 text-lg">No recommendation yet</p>
-        <p className="mt-1 text-sm font-semibold text-ink-2">Keep ranking topics in Step 2 and we’ll match the right options.</p>
+        <p className="mt-1 text-sm font-semibold text-ink-2">Keep sorting topics in Step 2 and we’ll match the right options.</p>
       </FadeIn>
     </motion.div>
   );
@@ -198,9 +225,9 @@ function NoMatch({ box }: { box: MorphBox }) {
 /** Shaped like the card it turns into (a header block, then priority rows with their stars), so the morph reads as one card arriving. */
 function SkeletonCard({ box }: { box: MorphBox }) {
   return (
-    <motion.div {...morph(box)} className="overflow-hidden rounded-3xl border-2 border-ink bg-paper" aria-label="Loading recommendations">
+    <motion.div {...morph(box)} className="overflow-hidden rounded-3xl border-[3px] border-ink bg-paper" aria-label="Loading recommendations">
       <FadeIn>
-        <div className="space-y-2.5 bg-pw-blue/30 p-5 short:p-4">
+        <div className="space-y-2.5 bg-pw-yellow/60 p-5 short:p-4">
           {[28, 55, 40].map((w, i) => (
             <div key={i} className="h-3.5 animate-pulse rounded-full bg-ink/10" style={{ width: `${w}%` }} />
           ))}
@@ -218,17 +245,22 @@ function SkeletonCard({ box }: { box: MorphBox }) {
   );
 }
 
-function RecommendationCard({ rec, index, flash, box }: { rec: ParameterRecommendation; index: number; flash: Touched | null; box: MorphBox }) {
+// ---------------------------------------------------------------------------
+// The match card: a yellow header with the pick, its stars and a "Best match" sticker, then the customer's own
+// topics with this option's stars and reasons.
+// ---------------------------------------------------------------------------
+
+function MatchCard({ rec, index, flash, box, fit }: { rec: ParameterRecommendation; index: number; flash: Touched | null; box: MorphBox; fit: number }) {
   const best = rec.recommended;
   const changed = useWinnerChange(best);
+  const rows = best.ratings.filter((r) => r.rank !== null);
   return (
     <motion.li
       {...(index === 0 ? morph(box) : { variants: reveal, initial: 'hidden', animate: 'show', custom: index })}
-      className="relative overflow-hidden rounded-3xl border-2 border-ink bg-paper shadow-stamp"
+      className={['relative overflow-hidden rounded-3xl border-[3px] border-ink bg-paper', index === 0 ? '' : 'shadow-stamp-lg'].join(' ')}
       aria-label={`${rec.name}: we recommend ${best.label}, ${best.stars.toFixed(1)} out of 5 for your priorities`}
     >
       <FadeIn>
-        {/* Keyed on the winner: every new pick (the first one too) gets the full entrance; the old one fades out first. */}
         <AnimatePresence mode="wait">
           <motion.div
             key={best.id}
@@ -236,31 +268,35 @@ function RecommendationCard({ rec, index, flash, box }: { rec: ParameterRecommen
             animate={{ opacity: 1, transition: T.enter }}
             exit={{ opacity: 0, transition: T.exit }}
           >
-            <WinnerHeader name={rec.name} best={best} />
-            <PriorityRows best={best} flash={flash} />
+            <MatchHeader name={rec.name} best={best} compact={fit >= 2} />
+            <motion.ul
+              variants={rowsIn}
+              initial="out"
+              animate="in"
+              className="divide-y-2 divide-ink/10 px-5 py-1.5 short:px-4 short:py-1"
+              aria-label={`Why ${best.label}: how it rates on your priorities`}
+            >
+              {rows.map((it, i) => (
+                <MatchRow key={it.key} it={it} index={i} flash={flash} reason={fit < 1} tight={fit >= 3} />
+              ))}
+            </motion.ul>
           </motion.div>
         </AnimatePresence>
       </FadeIn>
 
-      {/* The pick just changed: a sticker pops on as the new one comes in, then goes. */}
-      <AnimatePresence>
-        {changed && (
-          <motion.span
-            key={changed.n}
-            aria-hidden
-            className="pointer-events-none absolute right-3 top-3 z-10 flex items-center gap-1 rounded-full border-2 border-ink bg-pw-yellow px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-ink shadow-stamp-sm short:right-2.5 short:top-2.5"
-            initial={{ opacity: 0, scale: 0.5, rotate: -10 }}
-            animate={{ opacity: 1, scale: 1, rotate: -3, transition: { ...SPRING.pop, delay: 0.25 } }}
-            exit={{ opacity: 0, scale: 0.9, transition: T.exit }}
-          >
-            <Sparkles className="size-3 shrink-0" strokeWidth={2.5} />
-            {/* Shorter on a narrow Step 3 so it never covers the parameter name: "New match", then "New". */}
-            <span className="whitespace-nowrap">
-              New<span className="@max-[300px]:hidden"> best</span>
-              <span className="@max-[240px]:hidden"> match</span>
-            </span>
-          </motion.span>
-        )}
+      {/* "Best match" on the pick; when it changes, "New best match" pops on in its place for a moment. */}
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={changed ? `new-${changed.n}` : 'best'}
+          aria-hidden
+          className="pointer-events-none absolute right-3 top-3 z-10 flex items-center gap-1 rounded-full border-2 border-ink bg-pw-pink px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-ink shadow-stamp-sm short:right-2.5 short:top-2.5 @max-[340px]:hidden"
+          initial={{ opacity: 0, scale: 0.5, rotate: -10 }}
+          animate={{ opacity: 1, scale: 1, rotate: 3, transition: { ...SPRING.pop, delay: 0.25 } }}
+          exit={{ opacity: 0, scale: 0.9, transition: T.exit }}
+        >
+          <Sparkles className="size-3 shrink-0" strokeWidth={2.5} />
+          <span className="whitespace-nowrap">{changed ? 'New best match' : 'Best match'}</span>
+        </motion.span>
       </AnimatePresence>
       <span className="sr-only" role="status">
         {changed ? `New best match for ${rec.name}: ${best.label}, replacing ${changed.from}` : ''}
@@ -269,67 +305,50 @@ function RecommendationCard({ rec, index, flash, box }: { rec: ParameterRecommen
   );
 }
 
-function WinnerHeader({ name, best }: { name: string; best: ScoredOption }) {
+function MatchHeader({ name, best, compact }: { name: string; best: ScoredOption; compact: boolean }) {
   const score = useGlide(best.stars, SCORE_DELAY);
   const delta = useScoreChange(best.stars);
   const scoreText = useTransform(score, (v) => v.toFixed(1));
   return (
-    <div className="relative overflow-hidden bg-pw-blue p-5 short:p-4">
-      <motion.div
-        aria-hidden
-        className="absolute inset-0 origin-left bg-pw-yellow"
-        initial={{ scaleX: 1 }}
-        animate={{ scaleX: 0 }}
-        transition={T.reveal}
-      />
+    <div className={['relative overflow-hidden border-b-[3px] border-ink bg-pw-yellow px-5 short:px-4', compact ? 'py-3' : 'py-4 short:py-3'].join(' ')}>
+      <motion.div aria-hidden className="absolute inset-0 origin-left bg-pw-pink" initial={{ scaleX: 1 }} animate={{ scaleX: 0 }} transition={T.reveal} />
       <motion.div className="relative" variants={headerIn} initial="out" animate="in">
-        <motion.p variants={lineIn} className="pw-eyebrow">
+        {/* Room on the right for the "Best match" sticker. */}
+        <motion.p variants={lineIn} className="pw-eyebrow pr-32 text-[13px] @max-[340px]:pr-0">
           {name}
         </motion.p>
-        {/* The mask's padding keeps the display font's tall glyphs from being clipped. */}
-        <motion.div variants={maskIn} className="-mb-1 mt-0.5 overflow-hidden py-1">
+        <motion.div variants={maskIn} className="-mb-1 mt-1 overflow-hidden py-1">
           <motion.h3
             variants={nameRoll}
             exit={{ y: '-110%', transition: T.exit }}
-            className="pw-display text-[26px] sm:text-[28px] short:text-[22px]"
+            className={['pw-display', compact ? 'text-[28px]' : 'text-[34px] sm:text-[40px] short:text-[30px] @max-[300px]:text-[28px]'].join(' ')}
           >
             {best.label}
           </motion.h3>
         </motion.div>
-        <motion.p variants={lineIn} className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-extrabold">
-          <Stars value={score} size="size-4" />
+        <motion.p variants={lineIn} className={['flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[15px] font-black', compact ? 'mt-1' : 'mt-2'].join(' ')}>
+          <Stars value={score} size="size-5" />
           <span className="tabular-nums">
             <motion.span>{scoreText}</motion.span> / 5
           </span>
-          <span className="font-bold">for your priorities</span>
+          <AnimatePresence>
+            {delta && (
+              <motion.span
+                key={delta.n}
+                aria-hidden
+                className="inline-flex items-center gap-0.5 rounded-full border-2 border-ink bg-paper px-2 py-0.5 text-[11px] font-black tabular-nums"
+                initial={{ opacity: 0, y: 6, scale: 0.8 }}
+                animate={{ opacity: 1, y: 0, scale: 1, transition: SPRING.pop }}
+                exit={{ opacity: 0, y: -4, transition: T.exit }}
+              >
+                {delta.d > 0 ? <ArrowUp className="size-3" strokeWidth={3} /> : <ArrowDown className="size-3" strokeWidth={3} />}
+                {delta.d > 0 ? '+' : '−'}
+                {Math.abs(delta.d).toFixed(1)}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </motion.p>
-        {best.description && (
-          <motion.p variants={lineIn} className="mt-1.5 text-sm font-bold short:hidden">
-            {best.description}
-          </motion.p>
-        )}
       </motion.div>
-
-      {/* Same pick, different score: how much it moved, in the sticker spot (a new pick gets "New best match" there). */}
-      <AnimatePresence>
-        {delta && (
-          <motion.span
-            key={delta.n}
-            aria-hidden
-            className="pointer-events-none absolute right-3 top-3 z-10 flex items-center gap-1 rounded-full border-2 border-ink bg-paper px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-ink tabular-nums shadow-stamp-sm short:right-2.5 short:top-2.5"
-            initial={{ opacity: 0, y: 6, scale: 0.8 }}
-            animate={{ opacity: 1, y: 0, scale: 1, transition: SPRING.pop }}
-            exit={{ opacity: 0, y: -4, transition: T.exit }}
-          >
-            {delta.d > 0 ? <ArrowUp className="size-3 shrink-0" strokeWidth={3} /> : <ArrowDown className="size-3 shrink-0" strokeWidth={3} />}
-            <span className="whitespace-nowrap">
-              <span className="@max-[240px]:hidden">Score </span>
-              {delta.d > 0 ? '+' : '−'}
-              {Math.abs(delta.d).toFixed(1)}
-            </span>
-          </motion.span>
-        )}
-      </AnimatePresence>
       <span className="sr-only" role="status">
         {delta ? `Score ${delta.d > 0 ? 'up' : 'down'} ${Math.abs(delta.d).toFixed(1)} to ${best.stars.toFixed(1)} out of 5` : ''}
       </span>
@@ -337,89 +356,49 @@ function WinnerHeader({ name, best }: { name: string; best: ScoredOption }) {
   );
 }
 
-/** Why: every priority with this option's stars and the reason: the customer's ranked ones first (they decide the pick), then the rest. */
-function PriorityRows({ best, flash }: { best: ScoredOption; flash: Touched | null }) {
-  const firstOther = best.ratings.findIndex((r) => r.rank === null);
-  const items: (PriorityRating | 'others')[] = best.ratings.flatMap((r, i) => (i === firstOther ? ['others' as const, r] : [r]));
-  // Each ranked priority's share of the score: #1 weighs most (the same weights the scoring uses).
-  const total = best.ratings.reduce((sum, r) => sum + (r.rank === null ? 0 : weightForRank(r.rank)), 0) || 1;
-  const listRef = useRef<HTMLUListElement>(null);
-  const narrow = useNarrow(listRef, NARROW_LIST);
-  return (
-    <motion.ul
-      ref={listRef}
-      variants={rowsIn}
-      initial="out"
-      animate="in"
-      className="divide-y divide-ink/10 px-5 py-2 short:px-4 short:py-1"
-      aria-label={`Why ${best.label}: how it rates on every priority`}
-    >
-      {items.map((it, i) =>
-        it === 'others' ? (
-          <motion.li
-            key="others"
-            aria-hidden
-            layout="position"
-            layoutDependency={i}
-            transition={GLIDE}
-            variants={captionIn}
-            className="pt-2 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider text-ink-3 short:pt-1"
-          >
-            Your other priorities
-          </motion.li>
-        ) : (
-          <PriorityRow key={it.key} it={it} index={i} flash={flash} share={it.rank === null ? 0 : weightForRank(it.rank) / total} narrow={narrow} />
-        ),
-      )}
-    </motion.ul>
-  );
+/** How many steps Step 3 may tighten: 1 hides the reasons, 2 shrinks the header, 3 tightens the rows. */
+const FIT_STEPS = 3;
+
+/**
+ * How far Step 3 has to tighten so it fits its column without scrolling (0 = not at all). Layout
+ * sizes only (offsetHeight), so the card's morph animation never counts. Phones have no column height: always 0.
+ * It starts from 0 again whenever what is shown (`key`) or the column's height changes.
+ */
+function useFitLevel(ref: React.RefObject<HTMLElement | null>, key: unknown): number {
+  const [level, setLevel] = useState(0);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => setLevel(0), [key, room]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const column = el?.parentElement;
+    if (!el || !column || key === null || level >= FIT_STEPS) return;
+    const cs = getComputedStyle(column);
+    const space = column.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    if (el.offsetHeight > space + 1) setLevel((l) => Math.min(FIT_STEPS, l + 1));
+  });
+  useEffect(() => {
+    const column = ref.current?.parentElement;
+    if (!column || key === null || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setRoom(Math.round(column.clientHeight)));
+    ro.observe(column);
+    return () => ro.disconnect();
+  }, [ref, key === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  return level;
 }
 
-/** Below this list width (px) the stars go under the name and reasons open on tap. */
-const NARROW_LIST = 220;
-
-function PriorityRow({ it, index, flash, share, narrow }: { it: PriorityRating; index: number; flash: Touched | null; share: number; narrow: boolean }) {
-  const [open, setOpen] = useState(false);
-  const tapToRead = narrow && !!it.reason;
-  const label = (
-    <span
-      className={['block text-sm font-extrabold transition-colors duration-250 short:text-[13px]', it.rank === null ? 'text-ink-2' : 'text-ink'].join(
-        ' ',
-      )}
-    >
-      <RollingRank rank={it.rank} />
-      {it.label}
-      {it.rank === null && <span className="sr-only"> (not in your list)</span>}
-      {it.rank !== null && <span className="sr-only">, counts for {Math.round(share * 100)}% of the score</span>}
-    </span>
-  );
-  const stars = (
-    <span
-      className={[
-        'flex shrink-0 items-center transition-[opacity,scale] duration-250',
-        it.rank === null ? 'opacity-70' : '',
-        'group-hover:scale-105',
-      ].join(' ')}
-    >
-      <Stars value={it.stars} size="size-5" gap />
-      <span className="sr-only">{it.stars ? `${it.stars} of 5 stars` : 'not rated'}</span>
-    </span>
-  );
+/** One of the customer's topics: its section, name and this option's reason, with the stars on the right. */
+function MatchRow({ it, index, flash, reason, tight }: { it: PriorityRating; index: number; flash: Touched | null; reason: boolean; tight: boolean }) {
   return (
     <motion.li
       layout="position"
       layoutDependency={index}
       transition={GLIDE}
       variants={rowIn}
-      title={it.rank !== null ? `${it.label} counts for ${Math.round(share * 100)}% of the score` : undefined}
       className={[
-        'relative isolate py-2 short:py-1 tiny:py-0.5',
-        tapToRead ? '' : 'flex items-center justify-between gap-3',
-        // Hover (mouse only): a soft tint behind the row and its stars lift a little.
-        'group before:pointer-events-none before:absolute before:-inset-x-3 before:inset-y-0.5 before:-z-20 before:rounded-xl before:bg-ink/[0.04] before:opacity-0 before:transition-opacity before:duration-150 hover:before:opacity-100',
+        'relative isolate flex items-center justify-between gap-3 @max-[280px]:flex-col @max-[280px]:items-start @max-[280px]:gap-1',
+        tight ? 'py-1' : 'py-2.5 short:py-1.5',
       ].join(' ')}
     >
-      {/* Cause and effect: the priority the customer just touched lights up as it lands in its new place. */}
       {flash?.key === it.key && (
         <motion.span
           key={flash.n}
@@ -430,102 +409,38 @@ function PriorityRow({ it, index, flash, share, narrow }: { it: PriorityRating; 
           transition={{ duration: FLASH_MS / 1000, times: [0, 0.15, 0.6, 1], ease: 'easeInOut' }}
         />
       )}
-      {it.rank !== null && <WeightBar share={share} />}
-
-      {tapToRead ? (
-        // Narrow Step 3: name on top, stars under it; the reason opens on tap instead of squeezing beside the stars.
-        <>
-          <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="flex w-full flex-col items-start gap-1 text-left">
-            <span className="flex w-full items-start justify-between gap-1">
-              {label}
-              <ChevronDown
-                aria-hidden
-                className={['mt-0.5 size-4 shrink-0 text-ink-3 transition-transform duration-250', open ? 'rotate-180' : ''].join(' ')}
-              />
-            </span>
-            {stars}
-          </button>
-          <AnimatePresence initial={false}>
-            {open && (
-              <motion.span
-                key="reason"
-                className="block overflow-hidden text-xs font-semibold leading-snug text-ink-2"
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: 'auto', opacity: 1, transition: T.enter }}
-                exit={{ height: 0, opacity: 0, transition: T.exit }}
-              >
-                <span className="block pt-1">{it.reason}</span>
-              </motion.span>
-            )}
-          </AnimatePresence>
-        </>
-      ) : (
-        <>
-          <span className="min-w-0">
-            {label}
-            {it.reason && <span className="block text-xs font-semibold leading-snug text-ink-2 short:text-[11px] tiny:hidden">{it.reason}</span>}
-          </span>
-          {stars}
-        </>
-      )}
+      <span className="min-w-0">
+        <span className="flex items-center gap-1.5 font-display text-base leading-none font-black uppercase short:text-[15px]">
+          {it.level && <LevelTag level={it.level} />}
+          {it.label}
+        </span>
+        {it.reason && reason && <span className="mt-1 block text-[13px] leading-snug font-semibold text-ink-2 tiny:hidden">{it.reason}</span>}
+      </span>
+      <span className="flex shrink-0 items-center">
+        <Stars value={it.stars} size="size-4" gap />
+        <span className="sr-only">{it.stars ? `${it.stars} of 5 stars` : 'not rated'}</span>
+      </span>
     </motion.li>
   );
 }
 
-/** The "#2" in front of a priority rolls to "#1" (new number up from below, old one out the top). */
-function RollingRank({ rank }: { rank: number | null }) {
-  return (
-    // clip-path (not overflow) clips the roll without moving the text baseline.
-    <span className="relative inline-flex [clip-path:inset(0)]">
-      <AnimatePresence initial={false} mode="popLayout">
-        {rank !== null && (
-          <motion.span
-            key={rank}
-            className="mr-1 font-bold text-ink-3"
-            initial={{ y: '100%' }}
-            animate={{ y: 0 }}
-            exit={{ y: '-100%' }}
-            transition={SPRING.settle}
-          >
-            #{rank}
-          </motion.span>
-        )}
-      </AnimatePresence>
-    </span>
-  );
-}
-
-/** How much a ranked priority counts (its share of the score), as a bar along the row's bottom edge. */
-function WeightBar({ share }: { share: number }) {
-  const reduceMotion = useReducedMotion();
-  const first = useRef(true);
-  useEffect(() => {
-    first.current = false;
-  }, []);
+/** "HIGH" / "MED" / "LOW" in front of a priority: the Step 2 section it is in. */
+function LevelTag({ level }: { level: NonNullable<PriorityRating['level']> }) {
   return (
     <motion.span
-      aria-hidden
-      className="pointer-events-none absolute bottom-0 left-0 h-[3px] w-full origin-left rounded-full bg-pw-blue tiny:h-[2px]"
-      // Reduced motion: shown at its size straight away.
-      initial={reduceMotion ? false : { scaleX: 0 }}
-      animate={{ scaleX: share }}
-      // Grows in after its row has arrived; afterwards it resizes straight away as the ranking changes.
-      transition={{ duration: 0.6, ease: EASE.pw, delay: first.current ? 0.5 : 0 }}
-    />
+      key={level}
+      initial={{ y: 4, opacity: 0 }}
+      animate={{ y: 0, opacity: 1 }}
+      transition={SPRING.settle}
+      // The same colours as the Step 2 sections.
+      className={[
+        'inline-block shrink-0 rounded-full border-2 border-ink px-1.5 py-px font-body text-[10px] font-black tracking-wider text-ink',
+        level === 'HIGH' ? 'bg-pw-pink' : level === 'MEDIUM' ? 'bg-pw-yellow' : 'bg-paper',
+      ].join(' ')}
+    >
+      {level === 'MEDIUM' ? 'MED' : level}
+    </motion.span>
   );
-}
-
-/** Whether an element is narrower than `max` px (content width), kept up to date as it resizes. */
-function useNarrow(ref: React.RefObject<HTMLElement | null>, max: number): boolean {
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < max));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref, max]);
-  return narrow;
 }
 
 /** While the pick stays the same: how much its score just moved (rounded like the score), for a couple of seconds. */
@@ -610,7 +525,7 @@ const fillWidth = (value: number, n: number) => Math.max(0, Math.min(1, value - 
  * the left. Each star pops in with its row; given a motion value, the fill follows it as it counts.
  * One SVG per star: the faint outline, then the filled star clipped to the score.
  */
-function Stars({ value, size, gap }: { value: number | MotionValue<number>; size: 'size-4' | 'size-5'; gap?: boolean }) {
+export function Stars({ value, size, gap }: { value: number | MotionValue<number>; size: 'size-4' | 'size-5'; gap?: boolean }) {
   const sz = size === 'size-5' ? 'size-5 short:size-4' : size;
   const id = useId();
   return (

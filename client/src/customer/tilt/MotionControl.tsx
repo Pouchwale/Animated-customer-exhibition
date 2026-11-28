@@ -29,7 +29,6 @@ export function MotionControl() {
   if (reduceMotion || support === 'none') return null;
 
   if (support === 'ready') {
-    const label = on ? 'Tilt on' : 'Tilt off';
     return (
       <button
         type="button"
@@ -37,10 +36,9 @@ export function MotionControl() {
         aria-pressed={on}
         aria-label="Tilt"
         onClick={() => setTiltOn(!on)}
-        className="pw-btn pw-btn-ghost !py-1.5 aria-pressed:bg-pw-yellow-tint"
+        className="pw-btn pw-btn-ghost size-11 !p-0 aria-pressed:bg-pw-yellow"
       >
         <Rotate3d className="size-4" aria-hidden />
-        <span className="hidden sm:inline">{label}</span>
       </button>
     );
   }
@@ -59,9 +57,8 @@ export function MotionControl() {
 
   return (
     <div ref={wrapper} className="relative">
-      <button type="button" onClick={ask} aria-label="Allow motion" className="pw-btn pw-btn-ghost !py-1.5">
+      <button type="button" onClick={ask} aria-label="Allow motion" className="pw-btn pw-btn-ghost size-11 !p-0">
         <Rotate3d className="size-4" aria-hidden />
-        <span className="hidden sm:inline">Allow motion</span>
       </button>
 
       <AnimatePresence>

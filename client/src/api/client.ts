@@ -155,6 +155,7 @@ export const adminApi = {
     reorderOptions: (parameterId: string, ids: string[]) =>
       request<SuggestionParameter>(`/admin/suggestion-parameters/${parameterId}/options/reorder`, json('POST', { ids })),
   },
+  /** Step 2 priority levels (how many ranks are High / Medium; the rest Low). Read: EDITOR; save: ADMIN. */
   /** Intro animation. Read: EDITOR; save: ADMIN. */
   intro: {
     get: () => request<IntroSettings>('/admin/intro'),

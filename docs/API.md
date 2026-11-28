@@ -94,8 +94,8 @@ Roles:
 | Method | Path | Role | Body | Returns |
 |---|---|---|---|---|
 | GET | `/admin/parameters` | EDITOR | — | `Parameter[]` — the topics, including inactive |
-| POST | `/admin/parameters` | EDITOR | `Omit<Parameter,'id'>` (`key` optional → slug of name) | `Parameter` (201) |
-| PUT | `/admin/parameters/:id` | EDITOR | partial (key cannot change) | `Parameter` |
+| POST | `/admin/parameters` | EDITOR | `Omit<Parameter,'id'>` (`key` optional → slug of name; `category` optional → `quality`, no longer asked in the admin panel) | `Parameter` (201) |
+| PUT | `/admin/parameters/:id` | EDITOR | partial, `key` included: renaming it moves the topic's star ratings to the new key; a key in use gets 409 | `Parameter` |
 | DELETE | `/admin/parameters/:id` | **ADMIN** | — | 204 (also deletes every rating and reason for that topic) |
 | GET | `/admin/suggestion-parameters` | EDITOR | — | `SuggestionParameter[]` (in order, options ordered, each with its `ratings`: topic key, 1–5 stars, reason) |
 | POST | `/admin/suggestion-parameters` | **ADMIN** | `SuggestionParameterDraft` (`key` optional → slug of name) | `SuggestionParameter` (201, added last) |
@@ -109,7 +109,7 @@ Roles:
 | GET | `/admin/idle-logo` | EDITOR | — | `IdleLogoSettings` |
 | PUT | `/admin/idle-logo` | **ADMIN** | partial `IdleLogoSettings` | `IdleLogoSettings` |
 | GET | `/admin/intro` | EDITOR | — | `IntroSettings` |
-| PUT | `/admin/intro` | **ADMIN** | `{ style }`: one of `rotate`, `pouches`, `dots`, `zip`, `classic` | `IntroSettings` |
+| PUT | `/admin/intro` | **ADMIN** | `{ style }`: one of `rotate`, `pouches`, `dots`, `zip`, `tagline`, `classic` | `IntroSettings` |
 
 Idle logo settings (one record, created by the seed; until it exists, reads return these defaults and write nothing).
 The intro setting works the same way, with `rotate` as its default.
@@ -135,7 +135,7 @@ Recommendation parameter & option validation:
 What gets recommended is configured in the database. Each **parameter** (e.g. Print Type) has **options**
 (e.g. Flexo, Gravure, Digital, Hybrid, Offset Printing). The admin rates every option **1–5 stars on each priority
 topic** and writes the **reason** customers see next to the stars ("Lowest cost per pouch on very large runs"). The
-topics are the customer's priority list (Price, MOQ, Delivery Type, Development Charges, Print Quality, Special Colour,
+topics are the customer's priority list (Price, MOQ, Delivery Time, Development Charges, Print Quality, Special Colour,
 Quantity Range…), managed in Admin → Priority topics.
 
 The seed creates two parameters, Print Type and Material Type, only when none exist, so admin edits and deletions are
@@ -151,22 +151,29 @@ the two always agree. Both pass every topic as `allTopics`.
 The data it needs (parameters, options, ratings and topics) is cached in memory for up to 60 s, and cleared as soon
 as any admin write succeeds.
 
-1. **Weights** (fixed, `PRIORITY_WEIGHTS` and `FALLBACK_WEIGHT` in `shared/src/index.ts`). Priorities 1–5 get
-   100, 80, 60, 40 and 20 points, and lower priorities get 10, so higher-ranked topics count for more.
-2. **Levels.** Ranks 1–2 are HIGH, 3–4 MEDIUM and the rest LOW. Step 2 shows these in `breakdown`, one row per
-   ranked key.
-3. **Fit** (per enabled parameter, in admin order). A ranked key counts only if it is an active topic (hidden, unknown
-   and old `custom:` keys never do, though `breakdown` still lists them), and only if at least one enabled option of
-   the parameter is rated on it. For every enabled option:
-   `stars = Σ weight(rank) × stars(option, topic) ÷ Σ weight(rank)` (0–5, one decimal); a topic the option isn't
-   rated on counts as 0 stars. `matchPercent = round(stars × 20)`, from the rounded stars.
-4. **Winner.** Options sort by fit. Ties go to more stars on the customer's #1 topic, then #2, and so on, then the
-   admin's option order. `recommended` is the first and `others` holds the rest as `{ id, label, stars }`.
-5. **Why.** The recommended option's `ratings` list the customer's counted topics in rank order, each with the
-   option's stars and reason. Then come the other active topics the customer didn't rank, in admin order, with
+The customer page sends every topic with a `level` (the Step 2 section: `HIGH`, `MEDIUM` or `LOW`). Without
+`level` (the admin "Try it" panel), the older ranked rules apply.
+
+1. **Which topics count** (per enabled parameter, in admin order). A key counts only if it is an active topic (hidden,
+   unknown and old `custom:` keys never do, though `breakdown` still lists them), and only if at least one enabled
+   option of the parameter is rated on it.
+2. **Fit with sections: tag matching.** Each option's stars become tags with `ratingLevel()`: 5★ HIGH, 2–4★ MEDIUM,
+   1★ LOW. For each counted topic, `tagMatch(section, stars)` gives 5 for the same tag, 2.5 one step apart (High vs
+   Medium, Medium vs Low), 0 for High vs Low or not rated. `stars` = the average over the counted topics (every topic
+   counts the same; `breakdown[].weight` is 1). Example: all topics in Medium recommends the option rated 2–4★
+   everywhere.
+3. **Fit without sections: ranking.** Priorities 1–5 get 100, 80, 60, 40 and 20 points, lower ones 10
+   (`PRIORITY_WEIGHTS`, `FALLBACK_WEIGHT`). `stars = Σ weight(rank) × stars(option, topic) ÷ Σ weight(rank)`; a
+   topic the option isn't rated on counts as 0 stars. `breakdown[].level` is a label: ranks 1–3 HIGH, 4–6 MEDIUM, the
+   rest LOW.
+4. **Winner.** Options sort by fit (0–5, one decimal; `matchPercent = round(stars × 20)`). Ties: with sections, more
+   stars in total; without, more stars on the customer's #1 topic, then #2, and so on. Then the admin's option order.
+   `recommended` is the first and `others` holds the rest as `{ id, label, stars }`.
+5. **Why.** The recommended option's `ratings` list the customer's counted topics in their order (with `level` when
+   sections were used), each with the option's stars and reason. Then come the other active topics the customer didn't rank, in admin order, with
    `rank: null` (information only). The customer page shows them under the recommendation, the unranked ones under
    "Your other priorities".
 6. **Left out.** A parameter is omitted when it has no enabled options, or none of the counted topics is rated on it.
 
-Example with the seeded data: Price #1, MOQ #2, Print Quality #3 recommends **Flexo Printing** under Print Type:
-(100×4 + 80×3 + 60×5) ÷ 240 = 3.9 stars, ahead of Hybrid (3.8), Gravure (3.7), Digital and Offset (3.5).
+Example (sections): Price in High alone recommends the option rated 5★ on Price (a perfect 5.0 match); options
+rated 2–4★ score 2.5 and 1★ scores 0.

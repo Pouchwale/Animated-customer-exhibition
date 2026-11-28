@@ -8,7 +8,10 @@ import { ErrorNotice, Loading, SaveBar, SectionHeader, useAdmin } from './ui';
 const loadIntro = () => adminApi.intro.get();
 
 const CHOICES: Record<IntroChoice, { title: string; text: string }> = {
-  rotate: { title: 'Take turns', text: 'Each load shows the next of the three new intros.' },
+  rotate: {
+    title: 'Take turns',
+    text: 'Each load shows the next intro, all five in order: Pouches, Logo from bubbles, Zip, Logo to tagline, Classic.',
+  },
   pouches: { title: 'Pouches become the bubbles', text: 'The orbiting pouches turn into the Step 1 bubbles and fly to their places.' },
   dots: { title: 'Logo from bubbles', text: 'Coloured dots form the logo, then pour into the Step 1 bubbles.' },
   zip: { title: 'Zip opens', text: 'The zip pull in the logo slides across and the screen opens along it.' },

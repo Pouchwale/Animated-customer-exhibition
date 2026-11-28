@@ -11,6 +11,7 @@ import { scrollToTop } from '../scroll/smoothScroll';
 import { ACTIVITY_EVENT } from './activity';
 import { readTilt } from './tilt/tilt';
 import { playImpacts } from './sound/sound';
+import { StepHead } from './StepHead';
 
 export const PALETTE_ID = 'palette';
 /** One-screen layout (same query as the `fit` variant in index.css): the field fills its column. */
@@ -412,18 +413,11 @@ export function BubbleField({ state, activeKey, dragInField, removingDrag, onAdd
 
   return (
     <section aria-labelledby="bubbles-title" className="flex min-h-0 flex-col fit:min-h-0 fit:flex-1">
-      <header className="mb-3 flex items-end justify-between gap-3 short:mb-2">
-        <div>
-          <p className="pw-eyebrow text-pw-pink">Step 1</p>
-          <h2 id="bubbles-title" className="pw-display text-2xl">
-            Pick what matters
-          </h2>
-        </div>
-      </header>
+      <StepHead n={1} id="bubbles-title" title="Pick topics" sub="Drag or tap a bubble." />
       {/* Read by screen readers for every bubble (aria-describedby). */}
       <p id={BUBBLE_HELP_ID} hidden>
-        Press Space or Enter to add this topic to your ranking, or to take it out again. Bubbles can’t be dragged with the keyboard;
-        reorder your ranking in Step 2.
+        Press Space or Enter to add this topic to Step 2 (it goes into Medium), or to take it out again. Bubbles can’t be dragged with the keyboard;
+        move a topic between High, Medium and Low in Step 2.
       </p>
 
       <div
@@ -431,9 +425,10 @@ export function BubbleField({ state, activeKey, dragInField, removingDrag, onAdd
           setNodeRef(el);
           containerRef.current = el;
         }}
+        // Bubbles sit straight on the yellow block; dragging a topic back out of Step 2 outlines the drop area.
         className={[
-          'relative overflow-hidden rounded-[28px] border-2 border-ink transition-colors duration-200 fit:min-h-0 fit:flex-1',
-          removingDrag ? (isOver ? 'bg-pw-pink-tint' : 'bg-pw-yellow-tint/60') : 'bg-pw-yellow-tint/45',
+          'relative overflow-hidden rounded-[24px] border-[3px] transition-colors duration-200 fit:min-h-0 fit:flex-1',
+          removingDrag ? (isOver ? 'border-dashed border-ink bg-paper/45' : 'border-dashed border-ink/60 bg-paper/20') : 'border-transparent',
         ].join(' ')}
       >
         {loading && <FieldMessage>Loading bubbles…</FieldMessage>}
@@ -449,13 +444,13 @@ export function BubbleField({ state, activeKey, dragInField, removingDrag, onAdd
         {!loading &&
           !loadError &&
           bubbles.map((b, i) => {
-            const rank = order.indexOf(b.key);
+            const level = order.includes(b.key) ? state.selected.find((x) => x.key === b.key)?.level : undefined;
             return (
               <Bubble
                 key={b.key}
                 item={b}
                 index={i}
-                placedRank={rank === -1 ? null : rank + 1}
+                placedRank={level ? level[0]! : null}
                 lifted={activeKey === b.key && dragInField && !reduceMotion}
                 onToggle={toggle}
                 registerBody={registerBody}

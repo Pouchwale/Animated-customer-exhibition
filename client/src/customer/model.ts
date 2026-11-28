@@ -1,4 +1,4 @@
-import type { BrandColor, Parameter } from '@pw/shared';
+import type { BrandColor, Parameter, PriorityLevel } from '@pw/shared';
 
 /** A bubble as the customer sees it: one of the admin's priority topics. */
 export interface BubbleItem {
@@ -7,7 +7,12 @@ export interface BubbleItem {
   description: string | null;
   color: BrandColor;
   size: 1 | 2 | 3;
+  /** Its Step 2 section (High / Medium / Low), once the customer has placed it. */
+  level?: PriorityLevel;
 }
+
+/** The Step 2 sections, most important first. */
+export const SECTIONS: readonly PriorityLevel[] = ['HIGH', 'MEDIUM', 'LOW'];
 
 /** Tailwind classes per brand colour. Ink text everywhere for legibility on small labels. */
 export const COLOR_CLASSES: Record<BrandColor, { fill: string; tint: string; text: string; ring: string }> = {

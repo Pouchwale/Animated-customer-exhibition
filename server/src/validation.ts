@@ -25,7 +25,14 @@ const parameterKey = z
 /** Step 2 ranking → Step 3 recommendations. Array order = priority order. */
 export const suggestionRequestSchema = z.object({
   priorities: z
-    .array(z.object({ key: z.string().trim().min(1).max(TEXT_LIMITS.key), label: trimmed(TEXT_LIMITS.name) }))
+    .array(
+      z.object({
+        key: z.string().trim().min(1).max(TEXT_LIMITS.key),
+        label: trimmed(TEXT_LIMITS.name),
+        /** Optional Step 2 section; topics in the same section count equally. */
+        level: z.enum(['HIGH', 'MEDIUM', 'LOW']).optional(),
+      }),
+    )
     .min(1, 'Select at least one priority')
     .max(50, 'At most 50 priorities')
     .refine((items) => new Set(items.map((i) => i.key)).size === items.length, 'Each priority can only appear once'),
@@ -66,12 +73,15 @@ const parameterBase = z.object({
 });
 export const parameterCreateSchema = parameterBase.extend({
   key: parameterKey.optional(),
+  // The "New priority topic" form no longer asks for a category; it only labels the topic in the admin list.
+  category: parameterBase.shape.category.default('quality'),
   size: parameterBase.shape.size.default(2),
   sortOrder: sortOrder.default(0),
   active: z.boolean().default(true),
 });
-// Key is immutable after creation (option ratings and customers' rankings refer to it); unknown fields such as `key`/`id` are stripped.
-export const parameterUpdateSchema = parameterBase.partial();
+// The key can be renamed: star ratings refer to it and follow the new key (ON UPDATE CASCADE in the database).
+// A key another topic already uses gets 409. Unknown fields such as `id` are stripped.
+export const parameterUpdateSchema = parameterBase.partial().extend({ key: parameterKey.optional() });
 
 /** A complete new order: every id exactly once. Checked against the stored set by the service. */
 export const reorderSchema = z.object({
@@ -149,3 +159,4 @@ export const idleLogoSettingsSchema = z
 
 /** Intro animation: one style, or "rotate". */
 export const introSettingsSchema = z.object({ style: z.enum(INTRO_CHOICES) });
+

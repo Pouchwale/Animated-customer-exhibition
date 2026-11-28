@@ -38,7 +38,7 @@ export function BubbleFace({
   className = '',
 }: {
   item: BubbleItem;
-  placedRank?: number | null;
+  placedRank?: number | string | null;
   lifted?: boolean;
   /** No own shadow (the caller draws one). */
   flat?: boolean;
@@ -55,7 +55,8 @@ export function BubbleFace({
         // Only opacity animates; colour and shadow change at once (the pop carries the change).
         'transition-opacity duration-250 ease-pw',
         SIZE_CLASSES[item.size],
-        placed ? `${c.tint} border-dashed opacity-70` : `${c.fill} ${c.text}`,
+        // A placed topic leaves a clean dashed outline on the yellow Step 1 block.
+        placed ? 'border-dashed bg-paper/35 text-ink/75' : `${c.fill} ${c.text}`,
         flat ? 'shadow-none' : lifted ? 'shadow-stamp-lg' : placed ? 'shadow-none' : 'shadow-stamp group-hover:shadow-[6px_6px_0_0_#111]',
         className,
       ].join(' ')}
@@ -151,8 +152,8 @@ export function LiftedBubble({ item, overList, hidden }: { item: BubbleItem; ove
 interface BubbleProps {
   item: BubbleItem;
   index: number;
-  /** 1-based rank when already in the workspace, else null. */
-  placedRank: number | null;
+  /** When already in Step 2: its section letter (H / M / L), else null. */
+  placedRank: number | string | null;
   /** Being dragged around inside the field: shown lifted, in place (no overlay). */
   lifted: boolean;
   /** Click/tap/Enter. Passes the bubble element so additions can fly from it. */

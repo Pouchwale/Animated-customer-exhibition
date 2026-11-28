@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import { BRAND_COLORS, PARAMETER_CATEGORIES, TEXT_LIMITS, slugify, type Parameter } from '@pw/shared';
+import { BRAND_COLORS, TEXT_LIMITS, slugify, type Parameter } from '@pw/shared';
 import { adminApi } from '../api/client';
 import { useCrud } from './useCrud';
 import {
@@ -72,10 +72,9 @@ export function ParametersTab() {
         description: draft.description?.trim() || null,
       };
       if (id) {
-        // Key is immutable after creation.
-        const { key: _key, ...rest } = body;
-        void _key;
-        await crud.update(id, rest);
+        // The key can be renamed (star ratings follow it). Left empty: keep the current key.
+        const { key, ...rest } = body;
+        await crud.update(id, key.trim() ? { ...rest, key: key.trim() } : rest);
         notify(`Saved "${body.name}"`);
       } else {
         await crud.create({ ...body, key: body.key.trim() || slugify(body.name) });
@@ -92,7 +91,7 @@ export function ParametersTab() {
     <section>
       <SectionHeader
         title="Priority topics"
-        description="The topics customers rank, one by one, in order of importance (Price, MOQ, Delivery Type…). Each is a bubble on the customer page; only active topics are shown. The number is the topic's position in this list."
+        description="The topics customers rank, one by one, in order of importance (Price, MOQ, Delivery Time…). Each is a bubble on the customer page; only active topics are shown. The number is the topic's position in this list."
         action={
           editing !== 'new' && (
             <button type="button" className="pw-btn pw-btn-primary" onClick={() => setEditing('new')}>
@@ -101,6 +100,7 @@ export function ParametersTab() {
           )
         }
       />
+
 
       {editing === 'new' && (
         <div className="mb-6">
@@ -141,7 +141,6 @@ export function ParametersTab() {
                   {p.description && <p className="mt-0.5 truncate text-xs font-semibold text-ink-2">{p.description}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-ink-2">
-                  <Chip>{p.category}</Chip>
                   <Chip>{SIZE_LABELS[p.size]}</Chip>
                 </div>
                 <div className="flex items-center gap-1">
@@ -214,23 +213,24 @@ function ParameterForm({
             placeholder="e.g. Special Colour"
           />
         </Field>
-        {isNew ? (
-          <Field label="Key" hint="Links the topic to its star ratings in Recommendations. Cannot be changed later.">
-            <input
-              className="pw-input font-mono"
-              maxLength={TEXT_LIMITS.key}
-              pattern="[a-z0-9-]+"
-              title="Lowercase letters, numbers and dashes"
-              value={d.key}
-              onChange={(e) => set('key', e.target.value.toLowerCase())}
-              placeholder={d.name.trim() ? slugify(d.name) : 'auto from name'}
-            />
-          </Field>
-        ) : (
-          <Field label="Key" hint="Keys are fixed once created.">
-            <input className="pw-input font-mono" value={d.key} disabled />
-          </Field>
-        )}
+        <Field
+          label="Key"
+          hint={
+            isNew
+              ? 'Links the topic to its star ratings in Recommendations. You can change it later.'
+              : 'You can change it: the star ratings move with it. Customers ranking on a device right now may need to add this topic again.'
+          }
+        >
+          <input
+            className="pw-input font-mono"
+            maxLength={TEXT_LIMITS.key}
+            pattern="[a-z0-9]+(-[a-z0-9]+)*"
+            title="Lowercase letters and numbers, with single dashes between words"
+            value={d.key}
+            onChange={(e) => set('key', e.target.value.toLowerCase())}
+            placeholder={isNew ? (d.name.trim() ? slugify(d.name) : 'auto from name') : initial.key}
+          />
+        </Field>
       </div>
 
       <Field label="Description" hint="Optional. Shown as a tooltip on the bubble.">
@@ -242,16 +242,8 @@ function ParameterForm({
         />
       </Field>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Category">
-          <select className="pw-input" value={d.category} onChange={(e) => set('category', e.target.value as Draft['category'])}>
-            {PARAMETER_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c[0].toUpperCase() + c.slice(1)}
-              </option>
-            ))}
-          </select>
-        </Field>
+      {/* No category field: it had no effect for customers. New topics get the default; existing ones keep theirs. */}
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Bubble size">
           <select className="pw-input" value={d.size} onChange={(e) => set('size', Number(e.target.value) as 1 | 2 | 3)}>
             {([1, 2, 3] as const).map((s) => (

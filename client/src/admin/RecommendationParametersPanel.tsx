@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, ChevronRight, Loader2, Lock, Pencil, Plus, Star, Trash2, X } from 'lucide-react';
 import {
   RATING_LIMITS,
+  ratingLevel,
   TEXT_LIMITS,
   slugify,
   type OptionRatingsInput,
@@ -422,6 +423,7 @@ function OptionsEditor({
                             >
                               {nameOf(r.topicKey)} <span className="tabular-nums">{r.stars}</span>
                               <Star className="size-3 fill-pw-yellow text-ink" aria-hidden />
+                              <RatingWord stars={r.stars} />
                             </span>
                           ))}
                         </span>
@@ -642,6 +644,25 @@ function StarPicker({ label, value, disabled, onChange }: { label: string; value
           <X className="size-3.5" />
         </button>
       )}
+      <span className="ml-1.5 w-16">
+        <RatingWord stars={value} />
+      </span>
+    </span>
+  );
+}
+
+/** 5 stars = High, 1 = Low, 2–4 = Medium (a label only: the scoring uses the stars). */
+function RatingWord({ stars }: { stars: number }) {
+  const level = ratingLevel(stars);
+  if (!level) return null;
+  return (
+    <span
+      className={[
+        'rounded-full px-1.5 py-px text-[10px] font-extrabold tracking-wider uppercase',
+        level === 'HIGH' ? 'bg-ink text-paper' : level === 'MEDIUM' ? 'border border-ink text-ink' : 'border border-ink/30 text-ink-2',
+      ].join(' ')}
+    >
+      {level === 'MEDIUM' ? 'Medium' : level === 'HIGH' ? 'High' : 'Low'}
     </span>
   );
 }
