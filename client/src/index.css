@@ -1,0 +1,218 @@
+@import 'tailwindcss';
+
+/*
+  Layout by screen size. From iPad mini width (744px) up, Steps 1, 2 and 3 sit side by side; only phones stack them.
+  tab-narrow: 744–1023px (portrait iPads, small windows): three equal columns. From 1024px the lg/xl columns take over.
+  tab:        744–1439px: compact bubble sizes for the narrower columns.
+  fit:        744px+ wide and 560px+ tall (tablets, laptops, desktops): the whole page fits one screen, no scrolling;
+              each column fills the height, the bubbles scale down if the field is short.
+  short:      fit, but at most 820px tall (laptops in a browser window): tighter rows and cards.
+  tiny:       fit, at most 660px tall: also hides the Step 2 "Most / Least important" captions.
+  tab-land:   landscape tablets and small laptops: column widths (unchanged).
+  fit has no maximum width: wide desktops get the one-screen layout too. (Custom variants win over sm/md/lg/xl.)
+*/
+@custom-variant tab-narrow (@media (min-width: 744px) and (max-width: 1023.98px));
+@custom-variant tab (@media (min-width: 744px) and (max-width: 1439.98px));
+@custom-variant fit (@media (min-width: 744px) and (min-height: 560px));
+@custom-variant short (@media (min-width: 744px) and (min-height: 560px) and (max-height: 820px));
+@custom-variant tiny (@media (min-width: 744px) and (min-height: 560px) and (max-height: 660px));
+@custom-variant tab-land (@media (min-width: 1024px) and (max-width: 1439.98px) and (orientation: landscape) and (min-height: 600px));
+
+/*
+  PouchWale tokens (from .claude/skills/pouchwale-design-system/colors_and_type.css)
+  exposed to Tailwind as utilities: bg-pw-pink, text-ink, font-display, shadow-stamp …
+*/
+@theme {
+  --color-pw-yellow: #f3e33f;
+  --color-pw-pink: #fe4587;
+  --color-pw-blue: #149eda;
+  --color-pw-orange: #ff561d;
+
+  --color-pw-yellow-tint: #faf1a6;
+  --color-pw-pink-tint: #ffb5d1;
+  --color-pw-blue-tint: #9cd9ee;
+  --color-pw-orange-tint: #ffb59a;
+
+  --color-pw-yellow-shade: #d9c92a;
+  --color-pw-pink-shade: #d52a6c;
+  --color-pw-blue-shade: #0e7bab;
+  --color-pw-orange-shade: #db3e0b;
+
+  --color-ink: #111111;
+  --color-ink-2: #4a4a4a;
+  --color-ink-3: #8a8a8a;
+  --color-paper: #ffffff;
+
+  --font-display: 'Mada', 'Archivo Black', system-ui, sans-serif;
+  --font-body: 'Mulish', 'Inter', system-ui, sans-serif;
+
+  --shadow-stamp-sm: 2px 2px 0 0 #111111;
+  --shadow-stamp: 4px 4px 0 0 #111111;
+  --shadow-stamp-lg: 8px 8px 0 0 #111111;
+  --shadow-pop: 6px 6px 0 0 #fe4587;
+
+  --ease-pw: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@layer base {
+  /* Number fields: no up/down arrows (type the number instead). */
+  input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    /* No double-tap zoom: taps respond instantly. */
+    touch-action: manipulation;
+  }
+  /* Exhibition kiosk (full screen / Home Screen / ?kiosk=1): no pinch-zoom, no pull-to-refresh or rubber-banding. */
+  html.kiosk,
+  html.kiosk body {
+    overscroll-behavior: none;
+    touch-action: pan-x pan-y;
+  }
+  /* Intro hand-off: the Step 1 bubbles stay hidden until the intro's bubbles land on them. */
+  html.intro-handoff [data-body] {
+    visibility: hidden;
+  }
+  /* "Your pouch is ready": a bubble that has burst into confetti stays hidden until it pops back. */
+  [data-body][data-celebrate-hide] {
+    visibility: hidden;
+  }
+  /* Ghost-hand demo: the bubble it "picks up" stays as a faint ghost, just like in a real drag. */
+  [data-body][data-demo-ghost] [data-bubble-face] {
+    opacity: 0.22;
+  }
+  /* No long-press callouts (save image, copy link) on touch screens. */
+  img,
+  a,
+  button {
+    -webkit-touch-callout: none;
+  }
+  input,
+  textarea {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  /* iPad/iPhone Safari zooms into fields with text under 16px. */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
+  body {
+    @apply bg-paper text-ink font-body antialiased;
+    font-weight: 500;
+  }
+  /*
+    No visible scrollbars anywhere (customer page and admin, laptop, tablet, iPad). Scrolling itself is untouched:
+    touch, mouse wheel, trackpad and keyboard all still scroll the page and the columns.
+  */
+  * {
+    scrollbar-width: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-pw-pink);
+    outline-offset: 2px;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@layer components {
+  /* Display headline: heavy, uppercase, tight. */
+  .pw-display {
+    font-family: var(--font-display);
+    font-weight: 900;
+    line-height: 0.92;
+    letter-spacing: -0.01em;
+    text-transform: uppercase;
+  }
+  .pw-eyebrow {
+    font-family: var(--font-body);
+    font-weight: 800;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  /* Buttons: pill, ink border, stamp shadow; press = sink into shadow. */
+  .pw-btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border-2 border-ink px-4 py-2 text-sm font-extrabold transition-[transform,box-shadow,background-color] duration-[140ms];
+    box-shadow: var(--shadow-stamp-sm);
+  }
+  .pw-btn:active:not(:disabled) {
+    transform: translate(2px, 2px);
+    box-shadow: none;
+  }
+  .pw-btn:disabled {
+    @apply opacity-50;
+  }
+  .pw-btn-primary {
+    @apply bg-ink text-paper hover:bg-pw-pink;
+  }
+  .pw-btn-ghost {
+    @apply bg-paper text-ink hover:bg-pw-yellow;
+  }
+  .pw-btn-quiet {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold whitespace-nowrap text-ink-2 transition-colors hover:bg-ink/5 hover:text-ink;
+  }
+  /* Finger-sized targets on touch screens (≥40–44px). */
+  @media (pointer: coarse) {
+    .pw-btn {
+      min-height: 44px;
+    }
+    .pw-btn-quiet {
+      min-height: 40px;
+      padding: 8px 12px;
+      font-size: 13px;
+    }
+  }
+
+  .pw-input {
+    @apply w-full rounded-xl border-2 border-ink bg-paper px-3 py-2 text-sm font-semibold text-ink outline-none placeholder:text-ink-3 focus:border-pw-pink;
+  }
+  .pw-label {
+    @apply mb-1 block text-xs font-extrabold uppercase tracking-wide text-ink-2;
+  }
+}
+
+/*
+  Motion system: the same 3 durations as client/src/motion.ts. Buttons use the fast one and the brand ease.
+*/
+:root {
+  --dur-fast: 150ms;
+  --dur-base: 250ms;
+  --dur-slow: 400ms;
+}
+.pw-btn,
+.pw-btn-quiet {
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease-pw);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
