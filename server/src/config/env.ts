@@ -184,6 +184,12 @@ const result = parseEnv(process.env, serverDir);
 if (!result.ok) {
   console.error('[env] invalid configuration:');
   for (const error of result.errors) console.error(`  - ${error}`);
+  // On Vercel, throw instead of exiting so api/index.mjs can answer with the names of the bad settings (never values).
+  if (process.env.VERCEL) {
+    throw Object.assign(new Error(`invalid configuration: ${result.errors.join('; ')}`), {
+      settings: [...new Set(result.errors.map((e) => e.split(':')[0]))],
+    });
+  }
   process.exit(1);
 }
 for (const warning of result.warnings) console.warn(`[env] warning: ${warning}`);
