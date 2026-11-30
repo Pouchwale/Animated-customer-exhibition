@@ -29,7 +29,7 @@ export const suggestionRequestSchema = z.object({
       z.object({
         key: z.string().trim().min(1).max(TEXT_LIMITS.key),
         label: trimmed(TEXT_LIMITS.name),
-        /** Optional Step 2 section; topics in the same section count equally. */
+        /** Only from older pages: the Step 2 section; topics in the same section count equally. */
         level: z.enum(['HIGH', 'MEDIUM', 'LOW']).optional(),
       }),
     )

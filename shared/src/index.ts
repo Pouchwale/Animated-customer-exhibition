@@ -62,7 +62,8 @@ export interface PriorityInput {
   /** Label as the customer sees it (may be renamed). */
   label: string;
   /**
-   * The section the customer put it in (Step 2 High / Medium / Low). When given, options are matched by tag:
+   * Only from pages opened before Step 2 became one ranked box: the section the customer put it in (High / Medium /
+   * Low). The current page doesn't send it. When given, options are matched by tag:
    * each option's stars become High / Medium / Low (ratingLevel) and the best match with the customer's sections
    * wins. Without it, the rank decides (higher-ranked topics count for more).
    */

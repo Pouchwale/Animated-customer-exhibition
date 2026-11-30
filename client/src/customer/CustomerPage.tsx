@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   DndContext,
   DragOverlay,
-  KeyboardSensor,
   MouseSensor,
   TouchSensor,
-  closestCenter,
   defaultDropAnimationSideEffects,
   pointerWithin,
   useSensor,
@@ -21,12 +19,15 @@ import {
 } from '@dnd-kit/core';
 import { CSS, getEventCoordinates } from '@dnd-kit/utilities';
 import { AnimatePresence, useReducedMotion } from 'motion/react';
-import { LIFT_SCALE_OVER_LIST, LiftedBubble } from './Bubble';
+import { LIFT_SCALE, LIFT_SCALE_OVER_LIST, LiftedBubble } from './Bubble';
 import { BubbleFlight, type Flight } from './BubbleFlight';
+import { PHONE_LIST, phoneBoxRows, phoneFieldMin } from './boxLayout';
 import { KioskControls } from '../kiosk/KioskControls';
 import { BubbleField, PALETTE_ID } from './BubbleField';
 import { GhostHandDemo } from './GhostHandDemo';
+import { PHONE } from './phone';
 import { PouchReady } from './PouchReady';
+import { type BoxHandle } from './PriorityBox';
 import { MotionControl } from './tilt/MotionControl';
 import { SoundToggle } from './sound/SoundToggle';
 import { cue } from './sound/sound';
@@ -35,15 +36,14 @@ import { HeaderLogo } from './HeaderLogo';
 import { Suggestions } from './Suggestions';
 import { usePriorities } from './usePriorities';
 import { useSuggestions } from './useSuggestions';
-import { WORKSPACE_ID, Workspace } from './Workspace';
-import { isSectionId, levelFromSection } from './SectionBoard';
-import type { PriorityLevel } from '@pw/shared';
+import { WORKSPACE_ID, Workspace, type MatchButton } from './Workspace';
 import { ReadyScreen } from './ReadyScreen';
 import { Stepper } from './StepHead';
 
+/** `bubble`: a bubble from Step 1. `slot`: a pill from the Step 2 box (it travels as its bubble). */
 type DragData = { type: 'bubble' | 'slot'; key: string };
 
-/** Keeps the floating bubble centred under the finger/cursor (chips are much wider than bubbles). */
+/** Keeps the floating bubble centred under the finger/cursor (a pill is much wider than its bubble). */
 const snapCenterToCursor: Modifier = ({ activatorEvent, draggingNodeRect, transform }) => {
   const start = activatorEvent && getEventCoordinates(activatorEvent);
   if (!draggingNodeRect || !start) return transform;
@@ -52,6 +52,16 @@ const snapCenterToCursor: Modifier = ({ activatorEvent, draggingNodeRect, transf
     x: transform.x + start.x - draggingNodeRect.left - draggingNodeRect.width / 2,
     y: transform.y + start.y - draggingNodeRect.top - draggingNodeRect.height / 2,
   };
+};
+
+/** Where the centre of the floating bubble is (viewport px): a pill's bubble is right under the pointer. */
+const centreOf = (e: Pick<DragMoveEvent, 'active' | 'activatorEvent' | 'delta'>) => {
+  if ((e.active.data.current as DragData | undefined)?.type === 'slot') {
+    const start = getEventCoordinates(e.activatorEvent);
+    return start && { x: start.x + e.delta.x, y: start.y + e.delta.y };
+  }
+  const r = e.active.rect.current.translated;
+  return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 };
 
 /**
@@ -69,19 +79,13 @@ const RETURN_HOME: DropAnimation = {
 };
 
 /**
- * Pointer over a Step 2 section → that section (anywhere else inside Step 2 → the nearest one).
- * Pointer over the bubble field → a bubble moves around in it; a dragged chip is removed.
- * Keyboard (no pointer) → the nearest section.
+ * Pointer anywhere over Step 2 → the box (a bubble from Step 1 takes the next free place; one from the box, the
+ * nearest place). Over the bubble field → a loose bubble moves around in it; one from the box is taken out.
  */
 const collisionDetection: CollisionDetection = (args) => {
-  const sections = args.droppableContainers.filter((c) => isSectionId(c.id));
-  if (!args.pointerCoordinates) return closestCenter({ ...args, droppableContainers: sections }).slice(0, 1);
   const within = pointerWithin(args);
-  const section = within.find((c) => isSectionId(c.id));
-  if (section) return [section];
-  if (within.some((c) => c.id === WORKSPACE_ID)) return closestCenter({ ...args, droppableContainers: sections }).slice(0, 1);
-  const palette = within.find((c) => c.id === PALETTE_ID);
-  return palette ? [palette] : [];
+  const hit = within.find((c) => c.id === WORKSPACE_ID) ?? within.find((c) => c.id === PALETTE_ID);
+  return hit ? [hit] : [];
 };
 
 /** The floating bubble is entirely inside the field (with room for the wall gap). */
@@ -99,8 +103,9 @@ export function CustomerPage() {
   const suggestions = useSuggestions(state.selected);
   const [active, setActive] = useState<DragData | null>(null);
   const [overWorkspace, setOverWorkspace] = useState(false);
-  /** The Step 2 section a drag is over. */
-  const [overLevel, setOverLevel] = useState<PriorityLevel | null>(null);
+  const box = useRef<BoxHandle>(null);
+  /** The place in the box a dragged pill would take (null: not over the box). */
+  const [dragTo, setDragTo] = useState<number | null>(null);
   const [droppedIntoList, setDroppedIntoList] = useState(false);
   /** Dragged bubble is inside the bubble field: it moves there as a physics body. */
   const [inField, setInField] = useState(false);
@@ -108,8 +113,6 @@ export function CustomerPage() {
   const inFieldRef = useRef(false);
   inFieldRef.current = inField;
   const [flight, setFlight] = useState<Flight | null>(null);
-  /** A dragged Step 2 chip is over Step 1 (it can be dropped there to remove it). */
-  const [slotOverField, setSlotOverField] = useState(false);
   /** Where a bubble dragged back from Step 2 was dropped in Step 1 (viewport px). */
   const [placeAt, setPlaceAt] = useState<{ key: string; x: number; y: number; id: number } | null>(null);
   /** The ghost-hand demo is "dragging" over Step 2. */
@@ -118,32 +121,6 @@ export function CustomerPage() {
 
   // Sound (when on): every way the list changes — tap, drag, keyboard, remove, clear.
   // A bubble still flying in pops when it lands instead.
-  // "Your pouch is ready": every time the list becomes complete, once the last topic has landed in
-  // Step 2 (nothing in the air or in hand). Reordering a complete list doesn't replay it; taking a
-  // topic out and sorting it again does. A fully sorted list restored on page load doesn't count.
-  const complete = state.bubbles.length > 0 && state.bubbles.every((b) => state.order.includes(b.key));
-  const [celebrating, setCelebrating] = useState(false);
-  /** The full-screen "Your pouch is ready" result is open (after the celebration). */
-  const [ready, setReady] = useState(false);
-  const celebrated = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (state.loading || state.bubbles.length === 0) return;
-    if (celebrated.current === null) {
-      celebrated.current = complete;
-      return;
-    }
-    if (!complete) {
-      celebrated.current = false; // incomplete again: the next completion celebrates
-      return;
-    }
-    if (celebrated.current || flight || active) return;
-    const t = window.setTimeout(() => {
-      celebrated.current = true;
-      setCelebrating(true);
-    }, 280);
-    return () => window.clearTimeout(t);
-  }, [complete, flight, active, state.loading, state.bubbles.length]);
-
   const prevOrder = useRef(state.order);
   useEffect(() => {
     const c = orderCue(prevOrder.current, state.order, flight?.item.key ?? null);
@@ -151,17 +128,68 @@ export function CustomerPage() {
     if (c) cue(c, state.order.length);
   }, [state.order]); // only when the order changes (the flight is read as it is then)
 
-  /** Add to a Step 2 section (default Medium) and fly the bubble from (x, y) into its chip. */
-  const flyIn = (key: string, fromX: number, fromY: number, fromScale: number | null, level?: PriorityLevel) => {
+  // ---- "See my match" ---------------------------------------------------------
+  // Pressed when the customer is done, with any number of topics. It waits for the match of exactly this list
+  // (it may still be loading), plays the celebration, then opens the full-screen result.
+  const [celebrating, setCelebrating] = useState(false);
+  /** The full-screen "Your pouch is ready" result is open (after the celebration). */
+  const [ready, setReady] = useState(false);
+  /** Pressed, and waiting for the match. */
+  const [waiting, setWaiting] = useState(false);
+  /** Pressed, but there was nothing to show: the request failed, or no option is rated on these topics. */
+  const [problem, setProblem] = useState<'error' | 'empty' | null>(null);
+  const answer = state.selected.length > 0 && !suggestions.stale ? suggestions.data : null;
+  const open = (result: NonNullable<typeof answer>) => {
+    setWaiting(false);
+    if (result.recommendations.length === 0) return setProblem('empty');
+    setProblem(null);
+    setFlight(null);
+    setCelebrating(true);
+  };
+  const seeMatch = () => {
+    if (waiting || celebrating) return;
+    if (answer) return open(answer);
+    if (suggestions.error) suggestions.retry();
+    setProblem(null);
+    setWaiting(true);
+  };
+  useEffect(() => {
+    if (!waiting) return;
+    if (answer) return open(answer);
+    if (suggestions.error) {
+      setWaiting(false);
+      setProblem('error');
+    }
+  }, [waiting, answer, suggestions.error]);
+  // Any change to the list starts over.
+  useEffect(() => {
+    setWaiting(false);
+    setProblem(null);
+  }, [state.order]);
+  const match: MatchButton = waiting
+    ? { status: 'loading' }
+    : problem === 'error' && suggestions.error
+      ? { status: 'failed', message: suggestions.error, canRetry: true }
+      : problem === 'empty' && answer?.recommendations.length === 0
+        ? { status: 'failed', message: 'No match for these topics yet. Add another bubble.', canRetry: false }
+        : { status: 'ready' };
+
+  /** Add to the box and fly the bubble from (x, y) into its pill. */
+  const flyIn = (key: string, fromX: number, fromY: number, fromScale: number | null) => {
     const item = state.byKey.get(key);
-    const face = document.querySelector<HTMLElement>(`[data-body="${window.CSS.escape(key)}"] [data-bubble-face]`);
-    state.add(key, level);
-    if (reduceMotion || !item || !face) return;
-    const size = face.offsetWidth;
-    setFlight({ id: performance.now(), item, fromX, fromY, fromScale: fromScale ?? 1, size });
+    state.add(key);
+    if (reduceMotion || !item) return;
+    setFlight({ id: performance.now(), item, fromX, fromY, fromScale: fromScale ?? 1, kind: 'add' });
   };
 
-  /** Tap / click / Enter on a bubble in the field. */
+  /** Dropped in the box at (x, y): the topic takes the nearest place, and its bubble glides into its pill there. */
+  const moveInBox = (key: string, x: number, y: number, fromScale: number) => {
+    const item = state.byKey.get(key);
+    if (box.current) state.move(key, box.current.placeAt(x, y));
+    if (item && !reduceMotion) setFlight({ id: performance.now(), item, fromX: x, fromY: y, fromScale, kind: 'move' });
+  };
+
+  /** Tap / click / Enter on a bubble in the field that is not in the box yet. */
   const addFromField = (key: string, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
     const face = el.querySelector<HTMLElement>('[data-bubble-face]');
@@ -170,9 +198,8 @@ export function CustomerPage() {
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    // Bubbles and chips are touch-action:none, so a finger drag starts as soon as it moves.
+    // Bubbles are touch-action:none, so a finger drag starts as soon as it moves.
     useSensor(TouchSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor),
   );
 
   const nameOf = (id: unknown) => {
@@ -181,8 +208,7 @@ export function CustomerPage() {
   };
   const announcements: Announcements = {
     onDragStart: ({ active }) => `Picked up ${nameOf(active.id)}.`,
-    onDragOver: ({ active, over }) =>
-      over && isSectionId(over.id) ? `${nameOf(active.id)} is over ${levelFromSection(over.id).toLowerCase()} priority.` : undefined,
+    onDragOver: ({ active, over }) => (over?.id === WORKSPACE_ID ? `${nameOf(active.id)} is over your priorities.` : undefined),
     onDragEnd: ({ active, over }) => (over ? `${nameOf(active.id)} dropped.` : `${nameOf(active.id)} returned.`),
     onDragCancel: ({ active }) => `Cancelled. ${nameOf(active.id)} was not moved.`,
   };
@@ -190,16 +216,15 @@ export function CustomerPage() {
   const onDragStart = (e: DragStartEvent) => {
     const data = (e.active.data.current as DragData) ?? null;
     setActive(data);
-    setInField(data?.type === 'bubble'); // drags always start in the field
+    setInField(data?.type === 'bubble'); // a loose bubble's drag always starts in the field
+    setDragTo(data?.type === 'slot' ? state.order.indexOf(data.key) : null);
     setDroppedInField(false);
   };
 
   const onDragOver = (e: DragOverEvent) => {
     const data = e.active.data.current as DragData | undefined;
     const id = e.over?.id;
-    setOverWorkspace(data?.type === 'bubble' && (id === WORKSPACE_ID || isSectionId(id)));
-    setOverLevel(isSectionId(id) ? levelFromSection(id) : null);
-    setSlotOverField(data?.type === 'slot' && id === PALETTE_ID);
+    setOverWorkspace(data?.type === 'bubble' && id === WORKSPACE_ID);
   };
 
   /**
@@ -209,6 +234,11 @@ export function CustomerPage() {
    */
   const onDragMove = (e: DragMoveEvent) => {
     const data = e.active.data.current as DragData | undefined;
+    if (data && state.order.includes(data.key)) {
+      // A topic that is in the box (its pill or its bubble), over the box: the others make room where it would land.
+      const at = centreOf(e);
+      setDragTo(at && e.over?.id === WORKSPACE_ID && box.current ? box.current.placeAt(at.x, at.y) : null);
+    }
     if (data?.type !== 'bubble') return;
     if (e.over?.id !== PALETTE_ID) {
       if (inFieldRef.current) setInField((inFieldRef.current = false));
@@ -222,58 +252,61 @@ export function CustomerPage() {
     cue('drop'); // let go anywhere (a pop or remove for the same release takes its place)
     setActive(null);
     setOverWorkspace(false);
-    setOverLevel(null);
+    setDragTo(null);
     setInField(false);
-    setSlotOverField(false);
     const { over } = e;
     const data = e.active.data.current as DragData | undefined;
-    const isBubble = data?.type === 'bubble';
-    const alreadyRanked = isBubble && state.order.includes(data.key);
-    setDroppedIntoList(isBubble && !alreadyRanked && !!over && (over.id === WORKSPACE_ID || isSectionId(over.id)));
+    setDroppedIntoList(over?.id === WORKSPACE_ID);
     // Dropped inside the field: it simply stays where it was put (physics takes over).
     setDroppedInField(over?.id === PALETTE_ID);
-    if (!over || !data) return;
+    const at = centreOf(e);
+    if (!over || !data || !at) return;
 
     if (data.type === 'bubble') {
-      const dropped = e.active.rect.current.translated;
       // Let go over the field's edge (not yet fully inside): it settles at the nearest spot inside.
-      if (over.id === PALETTE_ID && !inFieldRef.current && dropped && !reduceMotion) {
-        setPlaceAt({ key: data.key, x: dropped.left + dropped.width / 2, y: dropped.top + dropped.height / 2, id: performance.now() });
+      if (over.id === PALETTE_ID) {
+        if (!inFieldRef.current && !reduceMotion) setPlaceAt({ key: data.key, ...at, id: performance.now() });
         return;
       }
-      if (over.id === PALETTE_ID) return;
-      // A bubble already in Step 2, dropped on a section: it moves there.
-      if (alreadyRanked) return isSectionId(over.id) ? state.setLevel(data.key, levelFromSection(over.id)) : undefined;
-      const cx = dropped ? dropped.left + dropped.width / 2 : 0;
-      const cy = dropped ? dropped.top + dropped.height / 2 : 0;
-      if (isSectionId(over.id)) return flyIn(data.key, cx, cy, LIFT_SCALE_OVER_LIST, levelFromSection(over.id));
-      if (over.id === WORKSPACE_ID) return flyIn(data.key, cx, cy, LIFT_SCALE_OVER_LIST);
-      return;
+      if (!state.order.includes(data.key)) return flyIn(data.key, at.x, at.y, LIFT_SCALE_OVER_LIST);
+      // It is in the box already: it takes the nearest place there.
+      return moveInBox(data.key, at.x, at.y, LIFT_SCALE_OVER_LIST);
     }
 
-    // A Step 2 chip was dragged. Dropped in Step 1: its bubble lands right where it was let go.
+    // A pill from the box. Dropped in Step 1: its bubble lands right where it was let go.
     if (over.id === PALETTE_ID) {
-      const start = getEventCoordinates(e.activatorEvent);
-      if (start) setPlaceAt({ key: data.key, x: start.x + e.delta.x, y: start.y + e.delta.y, id: performance.now() });
+      setPlaceAt({ key: data.key, ...at, id: performance.now() });
       return state.remove(data.key);
     }
-    if (isSectionId(over.id)) state.setLevel(data.key, levelFromSection(over.id));
+    moveInBox(data.key, at.x, at.y, LIFT_SCALE);
   };
 
   const onDragCancel = () => {
-    setSlotOverField(false);
+    setDragTo(null);
     setDroppedIntoList(false);
     setDroppedInField(false);
     setInField(false);
     setActive(null);
     setOverWorkspace(false);
-    setOverLevel(null);
   };
 
   const activeBubble = active?.type === 'bubble' ? state.byKey.get(active.key) : undefined;
-  // A dragged Step 2 chip travels as its bubble.
-  const draggingKey = active?.type === 'slot' ? active.key : null;
-  const slotBubble = draggingKey ? state.byKey.get(draggingKey) : undefined;
+  const slotBubble = active?.type === 'slot' ? state.byKey.get(active.key) : undefined;
+  // What moves in the box: a dragged pill, or the bubble of a topic that is in the box already, while it's over it.
+  const draggingKey = active && (active.type === 'slot' || dragTo !== null) ? active.key : null;
+
+  // ---- Phones -----------------------------------------------------------------
+  // Step 1 and the box share one screen: as topics are added, the box gains rows and Step 1 gets smaller.
+  const rows = phoneBoxRows(state.selected.length, state.bubbles.length);
+  const panel = useRef<HTMLDivElement>(null);
+  const shownRows = useRef(rows);
+  useLayoutEffect(() => {
+    const grew = rows - shownRows.current;
+    shownRows.current = rows;
+    if (grew <= 0 || reduceMotion || !PHONE.matches || !panel.current) return;
+    // The pink block wipes up over the yellow one (paint only, so nothing moves under a finger).
+    panel.current.animate([{ clipPath: `inset(${grew * PHONE_LIST.row}px 0 0 0)` }, { clipPath: 'inset(0 0 0 0)' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  }, [rows, reduceMotion]);
 
   const field = (
     <BubbleField
@@ -288,10 +321,13 @@ export function CustomerPage() {
   const workspace = (
     <Workspace
       state={state}
+      boxRef={box}
       incoming={overWorkspace || demoOver}
       arrivingKey={flight?.item.key ?? null}
       draggingKey={draggingKey}
-      overLevel={overLevel}
+      dragTo={dragTo}
+      match={match}
+      onSeeMatch={seeMatch}
     />
   );
   const results = (
@@ -327,7 +363,7 @@ export function CustomerPage() {
         modifiers={active?.type === 'slot' ? [snapCenterToCursor] : undefined}
       >
         {activeBubble && <LiftedBubble item={activeBubble} overList={overWorkspace} hidden={inField && !reduceMotion} />}
-        {slotBubble && <LiftedBubble item={slotBubble} overList={!slotOverField} />}
+        {slotBubble && <LiftedBubble item={slotBubble} overList={false} />}
       </DragOverlay>
 
       {/* Shows first-time visitors what to do: drag a bubble into Step 2. */}
@@ -341,7 +377,7 @@ export function CustomerPage() {
           key={flight.id}
           flight={flight}
           onLanded={() => {
-            cue('pop', state.order.length);
+            if (flight.kind === 'add') cue('pop', state.order.length);
             setFlight((f) => (f?.id === flight.id ? null : f));
           }}
         />
@@ -361,11 +397,14 @@ export function CustomerPage() {
     </>
   );
 
-  const step = complete ? 3 : state.order.length > 0 ? 2 : 1;
-  const result = suggestions.data;
+  const step = state.selected.length === 0 ? 1 : suggestions.data ? 3 : 2;
+  const phoneVars = { '--field-height': `${phoneFieldMin(state.bubbles.length)}px`, '--box-rows': rows } as CSSProperties;
   return (
-    <div className="flex min-h-dvh flex-col overflow-x-clip select-none fit:h-dvh fit:overflow-hidden">
-      {/* Top bar: logo, where the visitor is (Pick / Sort / Match), and the screen controls. */}
+    <div
+      style={phoneVars}
+      className="flex min-h-dvh flex-col overflow-x-clip select-none fit:h-dvh fit:overflow-hidden"
+    >
+      {/* Top bar: logo, where the visitor is (Pick / Rank / Match), and the screen controls. */}
       <header className="flex shrink-0 items-center justify-between gap-3 border-b-[3px] border-ink bg-paper px-4 pt-[max(10px,env(safe-area-inset-top))] pb-2.5 sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr] fit:min-h-[76px] fit:py-2.5">
         <HeaderLogo />
         <div className="hidden md:block">
@@ -380,17 +419,23 @@ export function CustomerPage() {
       <h1 className="sr-only">Rank what matters</h1>
 
       <DndContext {...dnd}>
-        {/* Three full-bleed colour blocks: Pick (yellow), Sort (white), Match (blue). Phones stack them. */}
-        {/* Up to 1279px (iPad mini/Air landscape, small laptops) every column gets a minimum and a share, so Sort is never squeezed. */}
-        <main className="grid flex-1 grid-cols-1 fit:min-h-0 tab-narrow:grid-cols-[minmax(0,0.95fr)_minmax(0,1.15fr)_minmax(0,0.9fr)] lg:grid-cols-[minmax(250px,0.9fr)_minmax(330px,1.2fr)_minmax(280px,1fr)] xl:grid-cols-[minmax(320px,420px)_minmax(0,1fr)_minmax(360px,460px)]">
-          <div className="min-w-0 border-b-[3px] border-ink bg-pw-yellow px-4 py-5 sm:px-6 tab-narrow:px-4 fit:flex fit:min-h-0 fit:flex-col fit:overflow-hidden fit:border-r-[3px] fit:border-b-0 fit:pb-[max(16px,env(safe-area-inset-bottom))] short:py-4">
+        {/* Three full-bleed colour blocks: Pick (yellow), Rank (pink), Match (blue).
+            Phones show the first two on one screen, and the match full screen ("See my match"). The box takes the
+            height its pills need and Step 1 the rest, with a minimum for its bubbles (59px is its heading and the line
+            below it): on a very short screen the page scrolls instead. */}
+        {/* Up to 1279px (iPad mini/Air landscape, small laptops) every column gets a minimum and a share, so Rank is never squeezed. */}
+        <main className="grid flex-1 grid-cols-1 phone:flex phone:flex-col phone:bg-pw-yellow fit:min-h-0 tab-narrow:grid-cols-[minmax(0,0.95fr)_minmax(0,1.15fr)_minmax(0,0.9fr)] lg:grid-cols-[minmax(250px,0.9fr)_minmax(330px,1.2fr)_minmax(280px,1fr)] xl:grid-cols-[minmax(320px,420px)_minmax(0,1fr)_minmax(360px,460px)]">
+          <div className="min-w-0 border-b-[3px] border-ink bg-pw-yellow px-4 py-5 sm:px-6 tab-narrow:px-4 phone:flex phone:min-h-[calc(59px+var(--field-height))] phone:flex-1 phone:flex-col phone:p-0 fit:flex fit:min-h-0 fit:flex-col fit:overflow-hidden fit:border-r-[3px] fit:border-b-0 fit:pb-[max(16px,env(safe-area-inset-bottom))] short:py-4">
             {field}
           </div>
-          <div className="min-w-0 border-b-[3px] border-ink bg-paper px-4 py-5 sm:px-6 tab-narrow:px-4 fit:flex fit:min-h-0 fit:flex-col fit:overflow-hidden fit:border-r-[3px] fit:border-b-0 fit:pb-[max(16px,env(safe-area-inset-bottom))] short:py-4">
+          <div
+            ref={panel}
+            data-priorities-panel
+            className="flex min-w-0 flex-col border-b-[3px] border-ink bg-pw-pink px-4 py-5 sm:px-6 tab-narrow:px-4 phone:flex-none phone:border-b-0 phone:px-0 phone:pt-0 phone:pb-[env(safe-area-inset-bottom)] fit:flex fit:min-h-0 fit:flex-col fit:overflow-hidden fit:border-r-[3px] fit:border-b-0 fit:pb-[max(16px,env(safe-area-inset-bottom))] short:py-4">
             {workspace}
           </div>
           {/* Step 3 tightens itself to fit (see Suggestions); scrolling is only a last resort. The padding keeps the card's stamp shadow inside it. */}
-          <aside className="min-w-0 bg-pw-blue px-4 pt-5 pb-[max(48px,env(safe-area-inset-bottom))] sm:px-6 tab-narrow:px-4 fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:pb-[max(20px,env(safe-area-inset-bottom))] short:pt-4">
+          <aside className="min-w-0 bg-pw-blue phone:hidden px-4 pt-5 pb-[max(48px,env(safe-area-inset-bottom))] sm:px-6 tab-narrow:px-4 fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:pb-[max(20px,env(safe-area-inset-bottom))] short:pt-4">
             {results}
           </aside>
         </main>
@@ -398,7 +443,7 @@ export function CustomerPage() {
       </DndContext>
 
       <AnimatePresence>
-        {ready && complete && result && result.recommendations.length > 0 && <ReadyScreen result={result} onClose={() => setReady(false)} />}
+        {ready && answer && answer.recommendations.length > 0 && <ReadyScreen result={answer} onClose={() => setReady(false)} />}
       </AnimatePresence>
     </div>
   );

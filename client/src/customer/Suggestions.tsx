@@ -17,8 +17,8 @@ import type { Touched } from './usePriorities';
 
 /**
  * Step 3, "Your match" (the blue block): for every recommendation parameter the admin set up (Print Type, …), the
- * option whose star ratings best fit how the customer sorted the topics in Step 2, and why: its stars and reason on
- * each of their topics. It never scrolls: when the column is short, the card tightens itself (see useFitLevel).
+ * option whose star ratings best fit the customer's order in the Step 2 box, and why: its stars and reason on each of
+ * their topics. Tablets and desktops only: phones show the match full screen (ReadyScreen). It never scrolls: when the column is short, the card tightens itself (see useFitLevel).
  */
 
 const reveal: Variants = {
@@ -134,7 +134,7 @@ export const Suggestions = memo(function Suggestions({ data, stale = false, load
         n={3}
         id="suggest-title"
         title="Your match"
-        sub={data ? 'Updates live with every move.' : 'The best pouch for your priorities.'}
+        sub={data ? 'Updates live with every move.' : 'The best match for your priorities.'}
         onBlue
         action={updating}
       />
@@ -178,7 +178,7 @@ export const Suggestions = memo(function Suggestions({ data, stale = false, load
   );
 });
 
-/** Before anything is sorted: the thinking character from the brochure, and what to do. */
+/** Before anything is picked: the thinking character from the brochure, and what to do. */
 function Placeholder({ box }: { box: MorphBox }) {
   return (
     <motion.div
@@ -199,7 +199,7 @@ function Placeholder({ box }: { box: MorphBox }) {
           <br />
           shows up here
         </p>
-        <p className="mt-2 text-[15px] font-bold">Sort one topic and your result appears right away.</p>
+        <p className="mt-2 text-[15px] font-bold">Add one bubble and your match appears right away.</p>
       </FadeIn>
     </motion.div>
   );
@@ -216,7 +216,7 @@ function NoMatch({ box }: { box: MorphBox }) {
       <FadeIn>
         <SearchX className="mx-auto size-6 text-pw-orange" />
         <p className="pw-display mt-2 text-lg">No recommendation yet</p>
-        <p className="mt-1 text-sm font-semibold text-ink-2">Keep sorting topics in Step 2 and we’ll match the right options.</p>
+        <p className="mt-1 text-sm font-semibold text-ink-2">Add another bubble in Step 2 and we’ll match the right options.</p>
       </FadeIn>
     </motion.div>
   );
@@ -367,8 +367,13 @@ const FIT_STEPS = 3;
 function useFitLevel(ref: React.RefObject<HTMLElement | null>, key: unknown): number {
   const [level, setLevel] = useState(0);
   const [room, setRoom] = useState(0);
-  useLayoutEffect(() => setLevel(0), [key, room]);
+  const measured = useRef({ key, room });
   useLayoutEffect(() => {
+    // Something changed: start from 0, and measure that before tightening again.
+    if (measured.current.key !== key || measured.current.room !== room) {
+      measured.current = { key, room };
+      if (level !== 0) return setLevel(0);
+    }
     const el = ref.current;
     const column = el?.parentElement;
     if (!el || !column || key === null || level >= FIT_STEPS) return;
@@ -386,7 +391,7 @@ function useFitLevel(ref: React.RefObject<HTMLElement | null>, key: unknown): nu
   return level;
 }
 
-/** One of the customer's topics: its section, name and this option's reason, with the stars on the right. */
+/** One of the customer's topics: its number, name and this option's reason, with the stars on the right. */
 function MatchRow({ it, index, flash, reason, tight }: { it: PriorityRating; index: number; flash: Touched | null; reason: boolean; tight: boolean }) {
   return (
     <motion.li
@@ -396,7 +401,7 @@ function MatchRow({ it, index, flash, reason, tight }: { it: PriorityRating; ind
       variants={rowIn}
       className={[
         'relative isolate flex items-center justify-between gap-3 @max-[280px]:flex-col @max-[280px]:items-start @max-[280px]:gap-1',
-        tight ? 'py-1' : 'py-2.5 short:py-1.5',
+        tight ? 'py-[3px]' : 'py-2.5 short:py-1.5',
       ].join(' ')}
     >
       {flash?.key === it.key && (
@@ -409,12 +414,12 @@ function MatchRow({ it, index, flash, reason, tight }: { it: PriorityRating; ind
           transition={{ duration: FLASH_MS / 1000, times: [0, 0.15, 0.6, 1], ease: 'easeInOut' }}
         />
       )}
-      <span className="min-w-0">
-        <span className="flex items-center gap-1.5 font-display text-base leading-none font-black uppercase short:text-[15px]">
-          {it.level && <LevelTag level={it.level} />}
-          {it.label}
+      <span className="flex min-w-0 items-center gap-2.5">
+        <RankNumber n={it.rank} size={tight ? 'xs' : reason ? 'md' : 'sm'} />
+        <span className="min-w-0">
+          <span className="block font-display text-base leading-none font-black uppercase short:text-[15px]">{it.label}</span>
+          {it.reason && reason && <span className="mt-1 block text-[13px] leading-snug font-semibold text-ink-2 tiny:hidden">{it.reason}</span>}
         </span>
-        {it.reason && reason && <span className="mt-1 block text-[13px] leading-snug font-semibold text-ink-2 tiny:hidden">{it.reason}</span>}
       </span>
       <span className="flex shrink-0 items-center">
         <Stars value={it.stars} size="size-4" gap />
@@ -424,22 +429,17 @@ function MatchRow({ it, index, flash, reason, tight }: { it: PriorityRating; ind
   );
 }
 
-/** "HIGH" / "MED" / "LOW" in front of a priority: the Step 2 section it is in. */
-function LevelTag({ level }: { level: NonNullable<PriorityRating['level']> }) {
+/** The topic's number, as on its bubble in the Step 2 box. */
+export function RankNumber({ n, size = 'md' }: { n: number | null; size?: 'xs' | 'sm' | 'md' }) {
   return (
-    <motion.span
-      key={level}
-      initial={{ y: 4, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={SPRING.settle}
-      // The same colours as the Step 2 sections.
+    <span
       className={[
-        'inline-block shrink-0 rounded-full border-2 border-ink px-1.5 py-px font-body text-[10px] font-black tracking-wider text-ink',
-        level === 'HIGH' ? 'bg-pw-pink' : level === 'MEDIUM' ? 'bg-pw-yellow' : 'bg-paper',
+        'flex shrink-0 items-center justify-center rounded-full bg-ink font-display leading-none font-black text-paper',
+        size === 'xs' ? 'size-5 text-xs' : size === 'sm' ? 'size-6 text-sm' : 'size-8 text-lg short:size-7 short:text-base tab-narrow:size-7 tab-narrow:text-base',
       ].join(' ')}
     >
-      {level === 'MEDIUM' ? 'MED' : level}
-    </motion.span>
+      {n}
+    </span>
   );
 }
 

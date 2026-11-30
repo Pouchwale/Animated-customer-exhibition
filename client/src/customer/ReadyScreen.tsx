@@ -2,16 +2,16 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { ArrowRight, PencilLine, RotateCcw, X } from 'lucide-react';
-import type { SuggestionResult } from '@pw/shared';
+import type { PriorityRating, SuggestionResult } from '@pw/shared';
 import { useKioskSession } from '../kiosk/kiosk';
 import { T } from '../motion';
-import { Stars } from './Suggestions';
+import { RankNumber, Stars } from './Suggestions';
 
 /** The website's free sample kit form (the owner's choice: no customer details are stored in this app). */
 export const SAMPLE_KIT_URL = 'https://pouchwale.com/free-sample-kit-inquiry/';
 
 /**
- * "Your pouch is ready", the full-screen result once every topic is sorted. The pick
+ * "Your pouch is ready", the full-screen result after "See my match". The pick
  * in big type with its stars, one call to action (the free sample kit), and why it fits. "Make changes" goes back
  * to the page to change something; "Start over" starts over for the next visitor.
  */
@@ -36,7 +36,9 @@ export function ReadyScreen({ result, onClose }: { result: SuggestionResult; onC
   const [first, ...more] = result.recommendations;
   if (!first) return null;
   const best = first.recommended;
-  const rows = best.ratings.filter((r) => r.rank !== null).slice(0, 4);
+  // Every topic the customer picked, and only those.
+  const picked = best.ratings.filter((r) => r.rank !== null);
+  const tight = picked.length > 5;
 
   return createPortal(
     <motion.div
@@ -117,30 +119,9 @@ export function ReadyScreen({ result, onClose }: { result: SuggestionResult; onC
         >
           <div className="overflow-hidden rounded-[22px] border-[3px] border-ink bg-paper shadow-stamp-lg">
             <h3 className="pw-display px-6 pt-6 pb-1 text-[28px] sm:text-[32px]">Why this pick?</h3>
-            <ul className="divide-y-2 divide-ink/10 px-6 pb-2">
-              {rows.map((r) => (
-                <li key={r.key} className="flex items-center justify-between gap-3 py-3.5">
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-1.5 font-display text-lg leading-none font-black uppercase">
-                      {r.level && (
-                        <span
-                          className={[
-                            'shrink-0 rounded-full border-2 border-ink px-1.5 py-px font-body text-[10px] font-black tracking-wider',
-                            r.level === 'HIGH' ? 'bg-pw-pink' : r.level === 'MEDIUM' ? 'bg-pw-yellow' : 'bg-paper',
-                          ].join(' ')}
-                        >
-                          {r.level === 'MEDIUM' ? 'MED' : r.level}
-                        </span>
-                      )}
-                      {r.label}
-                    </span>
-                    {r.reason && <span className="mt-1 block text-sm leading-snug font-semibold text-ink-2">{r.reason}</span>}
-                  </span>
-                  <span className="flex shrink-0">
-                    <Stars value={r.stars} size="size-4" gap />
-                    <span className="sr-only">{r.stars ? `${r.stars} of 5 stars` : 'not rated'}</span>
-                  </span>
-                </li>
+            <ul className="divide-y-2 divide-ink/10 px-6 pb-2" aria-label="Your priorities">
+              {picked.map((r) => (
+                <WhyRow key={r.key} r={r} tight={tight} />
               ))}
             </ul>
           </div>
@@ -157,5 +138,24 @@ export function ReadyScreen({ result, onClose }: { result: SuggestionResult; onC
       </div>
     </motion.div>,
     document.body,
+  );
+}
+
+/** One of the customer's topics: its number, name, this option's reason and stars. */
+function WhyRow({ r, tight }: { r: PriorityRating; tight: boolean }) {
+  return (
+    <li className={['flex items-center justify-between gap-3', tight ? 'py-2' : 'py-3.5'].join(' ')}>
+      <span className="flex min-w-0 items-center gap-3">
+        <RankNumber n={r.rank} size={tight ? 'sm' : 'md'} />
+        <span className="min-w-0">
+          <span className={['block font-display leading-none font-black uppercase', tight ? 'text-base' : 'text-lg'].join(' ')}>{r.label}</span>
+          {r.reason && <span className={['block font-semibold text-ink-2', tight ? 'mt-0.5 text-[13px] leading-tight' : 'mt-1 text-sm leading-snug'].join(' ')}>{r.reason}</span>}
+        </span>
+      </span>
+      <span className="flex shrink-0">
+        <Stars value={r.stars} size="size-4" gap />
+        <span className="sr-only">{r.stars ? `${r.stars} of 5 stars` : 'not rated'}</span>
+      </span>
+    </li>
   );
 }

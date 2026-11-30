@@ -107,26 +107,25 @@ Deleting a topic also deletes every star rating and reason for it, so the warnin
 
 ## How suggestions work
 
-Customers sort the topics into three sections in Step 2: **High**, **Medium** and **Low** (drag a bubble into a
-section; a tap puts it in Medium). Step 3 then recommends one option for every recommendation parameter. For example,
-it may recommend Digital Printing under Print Type.
+Customers drag or tap bubbles into one box in Step 2: one topic, a few or all of them. Their order in the box is
+their priority (the first is number 1). In the box, a topic is a pill: drag it to another place or out of the box, or
+use its buttons (a narrow pill opens a menu instead). Its bubble stays in Step 1, pale and dashed, with its number and
+a check mark. Tap it again to take the topic out, or drag it onto the box to move the topic. Step 3 recommends one
+option for every recommendation parameter. For example, it may recommend Digital Printing under Print Type. Phones
+have no Step 3: **See my match** shows the result full screen.
 
 1. **Topics (priority list).** Managed in `/admin` → Priority topics: add, rename, order, show or hide (and, admins
    only, delete).
 2. **Parameters and options.** Admins create parameters such as Print Type or Material Type. Each has options
    such as Flexo, Gravure or Digital Printing. Every option is rated 1–5 stars on each topic, with the reason
    customers see. Parameters and options can be enabled or disabled and reordered.
-3. **Tags.** Each option's stars become tags: 5★ = High, 2–4★ = Medium, 1★ = Low.
-4. **Matching.** For every topic the customer placed, an option scores 5 if its tag is the same as the customer's
-   section, 2.5 if it is one step away, 0 for High vs Low. Its score is the average (every topic counts the same). The
-   best match wins; ties go to more stars in total, then the admin's option order. Example: everything in Medium
-   recommends the option rated 2–4★ on every topic.
-5. **Why.** The customer sees the winner's stars and reason for each of their priorities, with their section, then
-   for the topics they didn't place (for information only).
+3. **Score.** Number 1 counts 100 points, then 80, 60, 40 and 20, and 10 for every topic after that. An option's
+   score is the weighted average of its stars on the customer's topics. Topics they didn't pick don't count.
+4. **Winner.** The best score wins. Ties go to more stars on the customer's number 1, then number 2 and so on, then
+   the admin's option order. The admin "Try it" panel uses the same rules.
+5. **Why.** The customer sees the winner's stars and reason for every topic they picked, and only those.
 6. **Only active topics count.** A ranked topic that has since been hidden or deleted (for example on a page left
    open for hours) is ignored.
-
-The admin "Try it" panel still ranks topics (#1 counts most: 100, 80, 60, 40, 20, then 10 points).
 
 The engine lives in [server/src/engine/](server/src/engine/). It is a pure function with no database
 or HTTP code, behind a `SuggestionProvider` interface, so a future AI provider can plug in
@@ -175,13 +174,14 @@ export as a transparent WebP about 440px tall, and keep the same file name.
 
 The customer page is tuned for iPad, portrait and landscape:
 - **Layout:** Steps 1, 2 and 3 sit side by side on every screen from iPad mini width (744 px) up: iPads in either
-  orientation, laptops and desktops. Only phones in portrait stack them, because three columns can't be read at
-  that width.
+  orientation, laptops and desktops. Narrower screens (phones) show Step 1 above the box. The box grows as topics
+  are added and the bubbles get smaller to make room; on short phones the page scrolls, and **See my match** stays
+  at the bottom of the screen (`boxLayout.ts`, and the `phone` variant in `index.css`).
 - **One screen:** on every screen at least 744 px wide and 560 px tall, with no maximum width (iPads, laptops and
   desktops), the page fits the screen: each column fills the height, the bubbles shrink to fit, and a long column
   scrolls on its own. Screens up to 820 px tall get tighter rows and cards. Smaller screens scroll the whole page.
-- **Narrow columns:** Step 2 rows let long topic names wrap onto two lines, put the level badge underneath, and move
-  the remove × to the row's corner, and the bubbles use a compact size (`index.css` variants `tab-narrow`, `tab`,
+- **Narrow columns:** narrow Step 2 pills have no move buttons (pressing one opens a menu), their text shrinks to fit
+  the longest word, and the bubbles use a compact size (`index.css` variants `tab-narrow`, `tab`,
   `fit`; container queries in `Workspace.tsx` and `Suggestions.tsx`).
 - **Touch:** finger drags start at once, targets are finger-sized, fields don't trigger zoom, and long-press popups are off.
 
@@ -249,16 +249,16 @@ confirmation bloop).
 
 ### "Your pouch is ready"
 
-When a visitor ranks the last topic, a short celebration plays once the bubble has landed (about 4 s):
-1. The Step 1 bubbles burst, in rank order, into mini-pouch confetti in their own colours.
+**See my match** works from the first topic. It waits for the match, then plays a short celebration (about 4 s):
+1. The topics in the box burst, in rank order, into mini-pouch confetti in their own colours.
 2. The confetti swirls into a big PouchWale pouch, which has the visitor's ranking as a colour stripe.
-3. The pouch zips shut, and **Your pouch is ready** stamps in with a **See my recommendations** button.
-4. It closes by itself: the bubbles pop back into Step 1, and Step 3 is scrolled into view and glows.
+3. The pouch zips shut, and **Your pouch is ready** stamps in with a **See my match** button.
+4. It closes by itself: the topics pop back into the box, and the full-screen result opens (the pick, a link to the
+   free sample kit, and why it was picked). **Make changes** goes back to the same list; **Start over** begins again.
 
 Details:
-- **When:** every time the list becomes complete. Taking a topic out and ranking it again (or **Clear all** and
-  ranking everything again) replays it. Reordering a complete list doesn't, and neither does a fully ranked list
-  restored on reload.
+- **When:** each time **See my match** is pressed. If the match can't be loaded, the button becomes **Try again**,
+  and the reason is shown (in Step 3, or above the button on phones).
 - **Skip:** a tap anywhere, or Esc.
 - **Sound** (if it's on): rising pops, a zip and a soft ding.
 - **Reduced motion:** just the sealed pouch and the message, fading in and out.
@@ -300,7 +300,7 @@ white-field form so the bubbles stay the focus. Motion respects `prefers-reduced
 - **Easings and springs:** the brand easings `--ease-pw` and `--ease-bounce`, plus named springs for physical things
   (rows, pops, the Step 3 morph).
 - **Transform and opacity only,** so it stays smooth on iPad while the bubble physics runs:
-  - Step 2 rows slide into place instead of animating their height.
+  - Step 2 pills slide to their new places.
   - The Step 3 placeholder morphs into the result card.
 - New animations should use these tokens rather than their own numbers.
 
