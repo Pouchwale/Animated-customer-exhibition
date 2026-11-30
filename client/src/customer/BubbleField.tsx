@@ -424,7 +424,18 @@ export function BubbleField({ state, activeKey, dragInField, removingDrag, onAdd
     };
   }, [logoOn, idleMs, paint, reduceMotion]);
 
-  const toggle = (key: string, el: HTMLElement) => (order.includes(key) ? state.remove(key) : onAdd(key, el));
+  // A tap adds; a tap on an added bubble takes it out again, unless it is the second tap of a double-click (or
+  // a double-tap): then the first tap already added it, and the second must not undo that.
+  const lastAdd = useRef<{ key: string; at: number } | null>(null);
+  const toggle = (key: string, el: HTMLElement) => {
+    const now = performance.now();
+    if (!order.includes(key)) {
+      lastAdd.current = { key, at: now };
+      return onAdd(key, el);
+    }
+    if (lastAdd.current?.key === key && now - lastAdd.current.at < 700) return;
+    state.remove(key);
+  };
   // A hovered bubble grows 8% — let the physics know so neighbours keep their distance.
   const onHover = useCallback((key: string | null) => {
     const w = world.current;
