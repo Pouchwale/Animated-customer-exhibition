@@ -249,7 +249,7 @@ confirmation bloop).
 
 ### "Your pouch is ready"
 
-**See my match** works from the first topic. It waits for the match, then plays a short celebration (about 4 s):
+**See my match** works from the first topic, and presses itself when the last bubble goes in. It waits for the match, then plays a short celebration (about 4 s):
 1. The topics in the box burst, in rank order, into mini-pouch confetti in their own colours.
 2. The confetti swirls into a big PouchWale pouch, which has the visitor's ranking as a colour stripe.
 3. The pouch zips shut, and **Your pouch is ready** stamps in with a **See my match** button.
@@ -257,7 +257,9 @@ confirmation bloop).
    free sample kit, and why it was picked). **Make changes** goes back to the same list; **Start over** begins again.
 
 Details:
-- **When:** each time **See my match** is pressed. If the match can't be loaded, the button becomes **Try again**,
+- **When:** each time **See my match** is pressed, and by itself when the list becomes complete (not on reload of a
+  complete list, and not after **Make changes**). A tap adds a bubble; the second tap of a double-click doesn't take
+  it out again. If the match can't be loaded, the button becomes **Try again**,
   and the reason is shown (in Step 3, or above the button on phones).
 - **Skip:** a tap anywhere, or Esc.
 - **Sound** (if it's on): rising pops, a zip and a soft ding.

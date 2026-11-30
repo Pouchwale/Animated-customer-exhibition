@@ -166,6 +166,22 @@ export function CustomerPage() {
     setWaiting(false);
     setProblem(null);
   }, [state.order]);
+  // When the last bubble goes in, "See my match" presses itself once the bubble has landed. Only when the list
+  // becomes complete by adding: not on reload of a complete list, and not after "Make changes" on one.
+  const seeMatchNow = useRef(seeMatch);
+  seeMatchNow.current = seeMatch;
+  const picked = state.selected.length;
+  const total = state.bubbles.length;
+  const pickedBefore = useRef<number | null>(null);
+  useEffect(() => {
+    // Until the bubbles have loaded, the count is 0 whatever is saved: don't take that as a starting point.
+    if (total === 0) return;
+    const before = pickedBefore.current;
+    pickedBefore.current = picked;
+    if (before === null || picked !== total || before >= total || ready || celebrating) return;
+    const t = window.setTimeout(() => seeMatchNow.current(), reduceMotion ? 300 : 900);
+    return () => window.clearTimeout(t);
+  }, [picked, total]);
   const match: MatchButton = waiting
     ? { status: 'loading' }
     : problem === 'error' && suggestions.error
