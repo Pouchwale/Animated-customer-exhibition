@@ -26,7 +26,7 @@ export function useSuggestions(selected: BubbleItem[]) {
   live.current.error = error;
 
   // Stable signature: only refetch when keys, order or labels actually change.
-  const signature = JSON.stringify(selected.map((b) => [b.key, b.name, b.level]));
+  const signature = JSON.stringify(selected.map((b) => [b.key, b.name]));
 
   // Pick up the admin's changes (ratings, options) when the customer comes back to the tab, and try again
   // as soon as the device is back online after a failure.
@@ -71,7 +71,7 @@ export function useSuggestions(selected: BubbleItem[]) {
     const ac = new AbortController();
     const timer = window.setTimeout(() => {
       publicApi
-        .suggest({ priorities: selected.map((b) => ({ key: b.key, label: b.name, ...(b.level && { level: b.level }) })) }, ac.signal)
+        .suggest({ priorities: selected.map((b) => ({ key: b.key, label: b.name })) }, ac.signal)
         .then((r) => {
           if (ac.signal.aborted) return; // a newer ranking is already on its way
           l.failures = 0;
@@ -100,6 +100,9 @@ export function useSuggestions(selected: BubbleItem[]) {
   /** Try again now (the customer pressed Retry): clears the error and starts the retries over. */
   const retry = useCallback(() => {
     live.current.failures = 0;
+    // At once, not when the request starts: whoever pressed it is already waiting for the new answer.
+    setError(null);
+    setLoading(true);
     setAttempt((a) => ({ n: a.n + 1, quiet: false }));
   }, []);
 

@@ -151,18 +151,19 @@ the two always agree. Both pass every topic as `allTopics`.
 The data it needs (parameters, options, ratings and topics) is cached in memory for up to 60 s, and cleared as soon
 as any admin write succeeds.
 
-The customer page sends every topic with a `level` (the Step 2 section: `HIGH`, `MEDIUM` or `LOW`). Without
-`level` (the admin "Try it" panel), the older ranked rules apply.
+The customer page and the admin "Try it" panel send the topics in order, without `level`, so the ranking rules apply.
+`level` (`HIGH`, `MEDIUM` or `LOW`) is only still accepted for pages opened before Step 2 became one ranked box. If any
+topic has one, tag matching applies.
 
 1. **Which topics count** (per enabled parameter, in admin order). A key counts only if it is an active topic (hidden,
    unknown and old `custom:` keys never do, though `breakdown` still lists them), and only if at least one enabled
    option of the parameter is rated on it.
-2. **Fit with sections: tag matching.** Each option's stars become tags with `ratingLevel()`: 5★ HIGH, 2–4★ MEDIUM,
+2. **Fit with sections (older pages): tag matching.** Each option's stars become tags with `ratingLevel()`: 5★ HIGH, 2–4★ MEDIUM,
    1★ LOW. For each counted topic, `tagMatch(section, stars)` gives 5 for the same tag, 2.5 one step apart (High vs
    Medium, Medium vs Low), 0 for High vs Low or not rated. `stars` = the average over the counted topics (every topic
    counts the same; `breakdown[].weight` is 1). Example: all topics in Medium recommends the option rated 2–4★
    everywhere.
-3. **Fit without sections: ranking.** Priorities 1–5 get 100, 80, 60, 40 and 20 points, lower ones 10
+3. **Fit by rank (the current page).** Priorities 1–5 get 100, 80, 60, 40 and 20 points, lower ones 10
    (`PRIORITY_WEIGHTS`, `FALLBACK_WEIGHT`). `stars = Σ weight(rank) × stars(option, topic) ÷ Σ weight(rank)`; a
    topic the option isn't rated on counts as 0 stars. `breakdown[].level` is a label: ranks 1–3 HIGH, 4–6 MEDIUM, the
    rest LOW.
@@ -171,8 +172,7 @@ The customer page sends every topic with a `level` (the Step 2 section: `HIGH`, 
    `recommended` is the first and `others` holds the rest as `{ id, label, stars }`.
 5. **Why.** The recommended option's `ratings` list the customer's counted topics in their order (with `level` when
    sections were used), each with the option's stars and reason. Then come the other active topics the customer didn't rank, in admin order, with
-   `rank: null` (information only). The customer page shows them under the recommendation, the unranked ones under
-   "Your other priorities".
+   `rank: null` (information only). The customer page shows all the ranked ones; "Try it" shows the top three.
 6. **Left out.** A parameter is omitted when it has no enabled options, or none of the counted topics is rated on it.
 
 Example (sections): Price in High alone recommends the option rated 5★ on Price (a perfect 5.0 match); options

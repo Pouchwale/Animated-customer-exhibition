@@ -10,7 +10,7 @@ const bubbleDragId = (key: string) => `bubble:${key}`;
 /** The hidden help text every bubble points screen readers to (rendered once, by the field). */
 export const BUBBLE_HELP_ID = 'bubble-help';
 
-/** Visual scale of a lifted bubble, and while it hovers over the priority list. */
+/** Visual scale of a lifted bubble, and while it hovers over the Step 2 box. */
 export const LIFT_SCALE = 1.1;
 export const LIFT_SCALE_OVER_LIST = 1.18;
 
@@ -26,38 +26,36 @@ const SIZE_CLASSES: Record<BubbleItem['size'], string> = {
  */
 function labelFontSize(name: string): string {
   const longest = Math.max(4, ...name.split(/\s+/).map((w) => w.length));
-  return `max(9.5px, min(17cqw, ${(165 / longest).toFixed(2)}cqw))`;
+  return `max(9px, min(17cqw, ${(165 / longest).toFixed(2)}cqw))`;
 }
 
 /** The visual circle. Shared by the field, the drag overlay and the flight to Step 2. */
 export function BubbleFace({
   item,
-  placedRank,
+  place = null,
   lifted,
   flat,
   className = '',
 }: {
   item: BubbleItem;
-  placedRank?: number | string | null;
+  /** Its number in the Step 2 box, if it is in there: the bubble is pale and dashed and shows it. */
+  place?: number | null;
   lifted?: boolean;
   /** No own shadow (the caller draws one). */
   flat?: boolean;
   className?: string;
 }) {
   const c = COLOR_CLASSES[item.color];
-  const placed = placedRank != null;
+  const placed = place !== null;
   return (
     <span
       data-bubble-face={item.key}
       className={[
         'relative flex shrink-0 items-center justify-center rounded-full border-2 border-ink p-1.5 text-center select-none [container-type:inline-size]',
         'font-display font-black uppercase leading-[0.95] tracking-tight',
-        // Only opacity animates; colour and shadow change at once (the pop carries the change).
-        'transition-opacity duration-250 ease-pw',
         SIZE_CLASSES[item.size],
-        // A placed topic leaves a clean dashed outline on the yellow Step 1 block.
-        placed ? 'border-dashed bg-paper/35 text-ink/75' : `${c.fill} ${c.text}`,
-        flat ? 'shadow-none' : lifted ? 'shadow-stamp-lg' : placed ? 'shadow-none' : 'shadow-stamp group-hover:shadow-[6px_6px_0_0_#111]',
+        placed ? `border-dashed !border-ink-2 ${c.tint} text-ink-2` : `${c.fill} ${c.text}`,
+        flat || (placed && !lifted) ? 'shadow-none' : lifted ? 'shadow-stamp-lg' : 'shadow-stamp group-hover:shadow-[6px_6px_0_0_#111]',
         className,
       ].join(' ')}
     >
@@ -65,12 +63,20 @@ export function BubbleFace({
       {!placed && (
         <span aria-hidden className="pointer-events-none absolute top-[13%] left-[19%] h-[13%] w-[27%] -rotate-[32deg] rounded-full bg-white/45" />
       )}
-      <span className="relative line-clamp-3 px-0.5" style={{ fontSize: labelFontSize(item.name) }}>
+      {/* One word per line (up to three). Wider than the padding allows, so a long word is never cut off in a small bubble. */}
+      <span
+        className="relative -mx-2.5 line-clamp-3 px-0.5"
+        style={{ fontSize: labelFontSize(item.name), wordSpacing: item.name.trim().split(/\s+/).length <= 3 ? '100vw' : undefined }}
+      >
         {item.name}
       </span>
       {placed && (
-        <span className="absolute -top-1 -left-1 flex size-6 items-center justify-center rounded-full border-2 border-ink bg-ink font-display text-xs font-black text-paper">
-          {placedRank}
+        <span
+          data-place
+          aria-hidden
+          className="absolute -top-1 -left-1 flex size-7 items-center justify-center rounded-full border-2 border-paper bg-ink-2 text-[15px] leading-none font-black text-paper phone:size-6 phone:text-[13px]"
+        >
+          {place}
         </span>
       )}
     </span>
@@ -80,7 +86,7 @@ export function BubbleFace({
 /**
  * The bubble under the pointer while dragging. It stays a perfect circle; its
  * shadow trails the movement (like a real object lifted off the page) and it
- * swells slightly when it's over the priority list.
+ * swells slightly when it's over the Step 2 box.
  */
 export function LiftedBubble({ item, overList, hidden }: { item: BubbleItem; overList: boolean; hidden?: boolean }) {
   const reduceMotion = useReducedMotion();
@@ -152,27 +158,26 @@ export function LiftedBubble({ item, overList, hidden }: { item: BubbleItem; ove
 interface BubbleProps {
   item: BubbleItem;
   index: number;
-  /** When already in Step 2: its section letter (H / M / L), else null. */
-  placedRank: number | string | null;
+  /** Its number in the Step 2 box, or null while it is not in there. */
+  place: number | null;
   /** Being dragged around inside the field: shown lifted, in place (no overlay). */
   lifted: boolean;
-  /** Click/tap/Enter. Passes the bubble element so additions can fly from it. */
+  /** Click, tap, Enter or Space: in or out of the box. Passes the button so the bubble can fly from it. */
   onToggle: (key: string, el: HTMLElement) => void;
   /** Physics body element (positioned by the field every frame). */
   registerBody: (key: string, el: HTMLDivElement | null) => void;
   onHover: (key: string | null) => void;
 }
 
-export function Bubble({ item, index, placedRank, lifted, onToggle, registerBody, onHover }: BubbleProps) {
+export function Bubble({ item, index, place, lifted, onToggle, registerBody, onHover }: BubbleProps) {
   const reduceMotion = useReducedMotion();
-  const placed = placedRank != null;
+  const placed = place !== null;
   const [popScope, animatePop] = useAnimate<HTMLSpanElement>();
   const wasPlaced = useRef(placed);
   const bodyRef = useCallback((el: HTMLDivElement | null) => registerBody(item.key, el), [item.key, registerBody]);
 
   const { setNodeRef, listeners, attributes, isDragging } = useDraggable({
     id: bubbleDragId(item.key),
-    // Every bubble can be moved around the field; placed ones just can't be added twice.
     data: { type: 'bubble', key: item.key },
   });
 
@@ -237,10 +242,10 @@ export function Bubble({ item, index, placedRank, lifted, onToggle, registerBody
               }
               onToggle(item.key, e.currentTarget);
             }}
-            // A toggle: the name stays put and aria-pressed says whether it's in the ranking. dnd-kit's own
+            // A toggle: the name stays put and aria-pressed says whether it's in the box. dnd-kit's own
             // "draggable… arrow keys" text doesn't apply (no keyboard dragging here), so it points to ours.
             aria-pressed={placed}
-            aria-label={`Add ${item.name} to priorities`}
+            aria-label={`Add ${item.name} to your priorities`}
             aria-roledescription={undefined}
             aria-describedby={BUBBLE_HELP_ID}
             title={item.description ?? undefined}
@@ -257,23 +262,20 @@ export function Bubble({ item, index, placedRank, lifted, onToggle, registerBody
             )}
           >
             <span ref={popScope} className="block">
-              <BubbleFace item={item} placedRank={placedRank} lifted={lifted} />
+              <BubbleFace item={item} place={place} lifted={lifted} />
             </span>
           </motion.button>
 
           {placed && (
             <motion.span
+              data-placed-check
+              aria-hidden
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
-              transition={{
-                type: 'spring',
-                stiffness: 600,
-                damping: 15,
-                delay: 0.1,
-              }}
-              className="pointer-events-none absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full bg-ink text-paper"
+              transition={{ type: 'spring', stiffness: 600, damping: 15, delay: 0.1 }}
+              className="pointer-events-none absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full bg-ink text-paper phone:size-5"
             >
-              <Check className="size-3" strokeWidth={3} />
+              <Check className="size-3.5 phone:size-3" strokeWidth={3.5} />
             </motion.span>
           )}
         </div>

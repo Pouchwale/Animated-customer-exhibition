@@ -4,6 +4,8 @@ import { useDroppable } from '@dnd-kit/core';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { RotateCcw } from 'lucide-react';
 import { BUBBLE_HELP_ID, Bubble, LIFT_SCALE } from './Bubble';
+import { phoneBubble } from './boxLayout';
+import { PHONE } from './phone';
 import { BubbleWorld, fieldHeight, type Pointer } from './physics';
 import type { PrioritiesState } from './usePriorities';
 import { LogoShow, useIdleLogoSettings, type BubbleLook, type ShowPhase } from './idleLogo';
@@ -18,15 +20,25 @@ export const PALETTE_ID = 'palette';
 const FILLS =
   typeof window === 'undefined' ? ({ matches: false } as MediaQueryList) : window.matchMedia('(min-width: 744px) and (min-height: 560px)');
 
+/**
+ * The size of Step 1 bubbles, as a share of their full size. Set on the page (not the field), so a bubble in the
+ * drag overlay, in flight or copied by an animation has the same size as the one in the field.
+ */
+const setBubbleScale = (scale: number | null) => {
+  const { style } = document.documentElement;
+  if (scale === null) style.removeProperty('--bubble-scale');
+  else style.setProperty('--bubble-scale', scale.toFixed(4));
+};
+
 interface Props {
   state: PrioritiesState;
   /** Key of the bubble being dragged, if any. */
   activeKey: string | null;
   /** The dragged bubble is inside this field: it moves here as a physics body (no overlay). */
   dragInField: boolean;
-  /** True while a workspace item is dragged — the field becomes a "drop to remove" zone. */
+  /** True while a bubble from the box is dragged: the field becomes the place to take it out. */
   removingDrag: boolean;
-  /** Add to the list, flying from this element into Step 2. */
+  /** Add to the box, flying from this element into Step 2. */
   onAdd: (key: string, from: HTMLElement) => void;
   /** A bubble dragged back from Step 2: put it exactly here (viewport px). */
   placeAt?: { key: string; x: number; y: number; id: number } | null;
@@ -105,17 +117,26 @@ export function BubbleField({ state, activeKey, dragInField, removingDrag, onAdd
     const width = container.clientWidth;
     lastWidth.current = width;
     let height: number;
-    if (FILLS.matches) {
+    if (PHONE.matches) {
+      // Phones: the field and the box share one screen, so the bubbles make room as the box gets more rows.
+      container.style.height = '';
+      setBubbleScale(null);
+      height = container.clientHeight;
+      lastHeight.current = height;
+      const full = Math.max(...[...els.current.values()].map((el) => el.offsetWidth));
+      setBubbleScale(phoneBubble(width, height, els.current.size) / full);
+    } else if (FILLS.matches) {
       // One-screen layout: the field is as tall as the column leaves it. If the bubbles don't fit
       // in that, they shrink (down to 60%) rather than the page growing.
       container.style.height = '';
-      container.style.removeProperty('--bubble-scale');
+      setBubbleScale(null);
       height = container.clientHeight;
       lastHeight.current = height;
       const full = [...els.current.values()].map((el) => el.offsetWidth / 2);
       const needed = fieldHeight(width, full, 0);
-      if (needed > height) container.style.setProperty('--bubble-scale', Math.max(0.6, Math.sqrt(height / needed)).toFixed(3));
+      if (needed > height) setBubbleScale(Math.max(0.6, Math.sqrt(height / needed)));
     } else {
+      setBubbleScale(null);
       const radii = [...els.current.values()].map((el) => el.offsetWidth / 2);
       const minHeight = window.matchMedia('(min-width: 1024px)').matches ? 420 : 280;
       height = fieldHeight(width, radii, minHeight);
@@ -136,6 +157,7 @@ export function BubbleField({ state, activeKey, dragInField, removingDrag, onAdd
     }
     sync();
   }, [bodyKeys, loading, loadError, sync]);
+  useEffect(() => () => setBubbleScale(null), []);
 
   // Step 2 → Step 1: the bubble lands where it was dropped (before paint, so it never jumps);
   // its neighbours then make room through the physics.
@@ -170,7 +192,7 @@ export function BubbleField({ state, activeKey, dragInField, removingDrag, onAdd
     if (!container) return;
     const ro = new ResizeObserver(() => {
       const sameWidth = Math.abs(container.clientWidth - lastWidth.current) <= 1;
-      const sameHeight = !FILLS.matches || Math.abs(container.clientHeight - lastHeight.current) <= 1;
+      const sameHeight = !(FILLS.matches || PHONE.matches) || Math.abs(container.clientHeight - lastHeight.current) <= 1;
       if (sameWidth && sameHeight) return;
       show.current?.cancel(); // the logo was laid out for the old size
       sync();
@@ -412,12 +434,18 @@ export function BubbleField({ state, activeKey, dragInField, removingDrag, onAdd
   }, []);
 
   return (
-    <section aria-labelledby="bubbles-title" className="flex min-h-0 flex-col fit:min-h-0 fit:flex-1">
-      <StepHead n={1} id="bubbles-title" title="Pick topics" sub="Drag or tap a bubble." />
+    <section aria-labelledby="bubbles-title" className="flex min-h-0 flex-col fit:min-h-0 fit:flex-1 phone:flex-1">
+      <StepHead
+        n={1}
+        id="bubbles-title"
+        title="Pick topics"
+        sub="Drag or tap the bubbles that matter."
+        phone={{ title: 'What matters to you?', sub: 'Drag or tap the bubbles that matter.' }}
+      />
       {/* Read by screen readers for every bubble (aria-describedby). */}
       <p id={BUBBLE_HELP_ID} hidden>
-        Press Space or Enter to add this topic to Step 2 (it goes into Medium), or to take it out again. Bubbles can’t be dragged with the keyboard;
-        move a topic between High, Medium and Low in Step 2.
+        Press Space or Enter to add this topic to your priorities, in the next free place, or to take it out again. Bubbles can’t be dragged
+        with the keyboard; change the order with the buttons in your priorities.
       </p>
 
       <div
@@ -425,10 +453,11 @@ export function BubbleField({ state, activeKey, dragInField, removingDrag, onAdd
           setNodeRef(el);
           containerRef.current = el;
         }}
-        // Bubbles sit straight on the yellow block; dragging a topic back out of Step 2 outlines the drop area.
+        // Bubbles sit straight on the yellow block; dragging a topic out of the box outlines the drop area
+        // (an outline, not a border: the bubbles have the whole area).
         className={[
-          'relative overflow-hidden rounded-[24px] border-[3px] transition-colors duration-200 fit:min-h-0 fit:flex-1',
-          removingDrag ? (isOver ? 'border-dashed border-ink bg-paper/45' : 'border-dashed border-ink/60 bg-paper/20') : 'border-transparent',
+          'relative overflow-hidden rounded-[24px] outline-[3px] -outline-offset-[6px] transition-colors duration-200 fit:min-h-0 fit:flex-1 phone:min-h-0 phone:flex-1 phone:rounded-none',
+          removingDrag ? (isOver ? 'bg-paper/45 outline-ink outline-dashed' : 'bg-paper/20 outline-ink/60 outline-dashed') : 'outline-transparent',
         ].join(' ')}
       >
         {loading && <FieldMessage>Loading bubbles…</FieldMessage>}
@@ -444,13 +473,13 @@ export function BubbleField({ state, activeKey, dragInField, removingDrag, onAdd
         {!loading &&
           !loadError &&
           bubbles.map((b, i) => {
-            const level = order.includes(b.key) ? state.selected.find((x) => x.key === b.key)?.level : undefined;
+            const at = order.indexOf(b.key);
             return (
               <Bubble
                 key={b.key}
                 item={b}
                 index={i}
-                placedRank={level ? level[0]! : null}
+                place={at === -1 ? null : at + 1}
                 lifted={activeKey === b.key && dragInField && !reduceMotion}
                 onToggle={toggle}
                 registerBody={registerBody}
@@ -474,7 +503,7 @@ export function BubbleField({ state, activeKey, dragInField, removingDrag, onAdd
               exit={{ y: 12, opacity: 0 }}
               className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-xs font-extrabold uppercase tracking-wide text-ink"
             >
-              Drop here to remove
+              Drop here to take it out
             </motion.p>
           )}
         </AnimatePresence>

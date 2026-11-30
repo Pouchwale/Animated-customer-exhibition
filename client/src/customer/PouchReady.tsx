@@ -1,7 +1,7 @@
 /**
- * "Your pouch is ready": the moment every topic is ranked. The Step 1 bubbles burst into mini-pouch
+ * "Your pouch is ready": plays after "See my match". The topics in the box burst into mini-pouch
  * confetti, the confetti swirls into a big PouchWale pouch, the pouch zips shut and the message stamps
- * in (about 4 s, once per visit). A tap or Esc skips it. It ends by pointing at Step 3, the results.
+ * in (about 4 s). A tap or Esc skips it. The full-screen result opens right after it.
  * Reduced motion: no confetti or flying, just the sealed pouch and the message fading in and out.
  */
 import { useEffect, useRef } from 'react';
@@ -9,14 +9,15 @@ import { createPortal } from 'react-dom';
 import gsap from 'gsap';
 import { ArrowRight } from 'lucide-react';
 import type { BrandColor } from '@pw/shared';
-import { faceSpot, makeClone, placeClone } from '../intro/handoff';
+import { faceSpot } from '../intro/handoff';
 import { scrollToElement } from '../scroll/smoothScroll';
 import { rankAnchorSelector } from './BubbleFlight';
+import { boxItemSelector } from './PriorityBox';
 import { CELEBRATING, fx } from './sound/sound';
 
 const HEX: Record<BrandColor, string> = { yellow: '#f3e33f', pink: '#fe4587', blue: '#149eda', orange: '#ff561d' };
 const INK = '#111111';
-/** Confetti pieces per bubble. */
+/** Confetti pieces per topic. */
 const PIECES = 9;
 /** Timeline marks, seconds. */
 const T = { burst: 0.12, burstGap: 0.09, drop: 0.5, swirl: 1.1, zip: 1.9, seal: 2.42, exit: 4.1 };
@@ -72,7 +73,6 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
   const message = useRef<HTMLDivElement>(null);
   const action = useRef<HTMLButtonElement>(null);
   const confetti = useRef<HTMLDivElement>(null);
-  const popLayer = useRef<HTMLDivElement>(null);
   /** End now: `fast` for a skip (tap or Esc). */
   const finish = useRef<(fast: boolean) => void>(() => {});
   const done = useRef(onDone);
@@ -84,7 +84,7 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
     const layer = confetti.current!;
     const pouchEl = pouch.current!;
     const H = window.innerHeight;
-    /** Bubbles hidden after bursting (shown again at the end, or on cleanup at the latest). */
+    /** Pills hidden after bursting (shown again at the end, or on cleanup at the latest). */
     const hidden: HTMLElement[] = [];
     const everHidden: HTMLElement[] = [];
     const tweens: gsap.core.Animation[] = [];
@@ -98,7 +98,11 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
     const k = svg.width / 240;
     const mouthAt = { x: svg.left + MOUTH.x * k, y: svg.top + MOUTH.y * k };
 
-    const resultsSection = () => document.querySelector<HTMLElement>('section[aria-labelledby="suggest-title"]');
+    /** Step 3, if it is shown (phones don't have it). */
+    const resultsSection = () => {
+      const el = document.querySelector<HTMLElement>('section[aria-labelledby="suggest-title"]');
+      return el?.getClientRects().length ? el : null;
+    };
 
     /** Step 3 (the results): bring it into view, so the eye goes there next (then `glowResults`). */
     const pointToResults = () => {
@@ -131,28 +135,18 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
       glow.onfinish = () => ring.remove();
     };
 
-    /** The burst bubbles pop back into Step 1, each exactly where its real bubble is. */
+    /** The burst pills pop back into the box. */
     const popBack = () => {
       hidden.splice(0).forEach((el, i) => {
-        const face = el.querySelector<HTMLElement>('[data-bubble-face]');
-        if (!face || !popLayer.current) return el.removeAttribute('data-celebrate-hide');
-        const clone = makeClone(face, popLayer.current);
-        const p = { s: 0 };
-        tweens.push(
-          gsap.to(p, {
-            s: 1,
-            duration: 0.42,
-            delay: i * 0.05,
-            ease: 'back.out(2.4)',
-            onUpdate: () => {
-              const at = faceSpot(face);
-              placeClone(clone, at.x, at.y, at.d * p.s, 1);
-            },
-            onComplete: () => {
-              el.removeAttribute('data-celebrate-hide');
-              clone.el.remove();
-            },
-          }),
+        el.removeAttribute('data-celebrate-hide');
+        if (reduceMotion) return;
+        // "scale" on its own: the pill's position is in its transform.
+        el.animate(
+          [
+            { opacity: 0, scale: 0.85 },
+            { opacity: 1, scale: 1 },
+          ],
+          { duration: 320, delay: i * 50, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)', fill: 'backwards' },
         );
       });
     };
@@ -167,7 +161,7 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
       tweens.push(xt);
       if (layer.children.length) xt.to(Array.from(layer.children), { opacity: 0, duration: d * 0.6, overwrite: true }, 0);
       // The pouch flies off toward the results and shrinks away.
-      const results = document.querySelector('section[aria-labelledby="suggest-title"]')?.getBoundingClientRect();
+      const results = resultsSection()?.getBoundingClientRect();
       const pr = pouchEl.getBoundingClientRect();
       if (results && !fast && !reduceMotion && results.bottom > 0 && results.top < H) {
         xt.to(
@@ -190,7 +184,7 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
       xt.call(pointToResults, [], fast ? 0.05 : 0.3);
       // Part of this timeline (not a timer), so it's dropped if the page goes away first (e.g. kiosk Start over).
       if (!reduceMotion) xt.call(glowResults, [], (fast ? 0.05 : 0.3) + 0.45);
-      xt.to({}, { duration: hidden.length * 0.05 + 0.6 }, 0); // let the bubbles finish popping back
+      xt.to({}, { duration: hidden.length * 0.05 + 0.6 }, 0); // let the pills finish popping back
     };
     finish.current = exit;
 
@@ -219,17 +213,15 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
       tl.fromTo(backdrop.current, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: 'power1.out' }, 0);
       gsap.set([pouchEl, message.current, action.current], { opacity: 0 });
 
-      // 1. The bubbles burst, in rank order, into mini pouches in their own colour.
+      // 1. The topics burst, in rank order, out of their pills' dots into mini pouches in their own colour.
       ranked.forEach((item, i) => {
         const at = T.burst + i * T.burstGap;
-        const el = document.querySelector<HTMLElement>(`[data-body="${CSS.escape(item.key)}"]`);
-        const face = el?.querySelector<HTMLElement>('[data-bubble-face]');
-        const anchor = document.querySelector<HTMLElement>(rankAnchorSelector(item.key));
-        // Off screen (e.g. a phone scrolled to Step 2): burst from its Step 2 row instead.
-        const source = face && onScreen(face) ? face : anchor && onScreen(anchor) ? anchor : null;
+        const el = document.querySelector<HTMLElement>(boxItemSelector(item.key));
+        const dot = document.querySelector<HTMLElement>(rankAnchorSelector(item.key));
+        const source = dot && onScreen(dot) ? dot : null;
         tl.call(
           () => {
-            if (el && source === face) {
+            if (el && source) {
               el.setAttribute('data-celebrate-hide', '');
               hidden.push(el);
               everHidden.push(el);
@@ -337,7 +329,6 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
       gsap.set(mouth.current, { attr: { ry: 17 } });
       gsap.set(zipClip.current, { attr: { width: 0 } });
       layer.replaceChildren();
-      popLayer.current?.replaceChildren();
       html.classList.remove(CELEBRATING);
     };
   }, []); // plays once per mount, with the props it started with
@@ -356,7 +347,7 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
     >
       <div ref={backdrop} className="absolute inset-0 bg-ink/45 opacity-0" />
       <p className="sr-only" role="status">
-        All topics sorted. Your pouch is ready.
+        Your pouch is ready.
       </p>
 
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 px-6">
@@ -421,7 +412,6 @@ export function PouchReady({ ranked, reduceMotion, onDone }: Props) {
       </div>
 
       <div ref={confetti} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden />
-      <div ref={popLayer} className="pointer-events-none fixed inset-0" aria-hidden />
     </div>,
     document.body,
   );

@@ -2,15 +2,18 @@
 
 /*
   Layout by screen size. From iPad mini width (744px) up, Steps 1, 2 and 3 sit side by side; only phones stack them.
+  phone:      below 744px: Step 1 and the Step 2 box share one screen (see CustomerPage); the match opens full screen.
+              Keep it the same as PHONE in customer/phone.ts.
   tab-narrow: 744–1023px (portrait iPads, small windows): three equal columns. From 1024px the lg/xl columns take over.
   tab:        744–1439px: compact bubble sizes for the narrower columns.
   fit:        744px+ wide and 560px+ tall (tablets, laptops, desktops): the whole page fits one screen, no scrolling;
               each column fills the height, the bubbles scale down if the field is short.
   short:      fit, but at most 820px tall (laptops in a browser window): tighter rows and cards.
-  tiny:       fit, at most 660px tall: also hides the Step 2 "Most / Least important" captions.
+  tiny:       fit, at most 660px tall: also hides the reasons in Step 3.
   tab-land:   landscape tablets and small laptops: column widths (unchanged).
   fit has no maximum width: wide desktops get the one-screen layout too. (Custom variants win over sm/md/lg/xl.)
 */
+@custom-variant phone (@media (max-width: 743.98px));
 @custom-variant tab-narrow (@media (min-width: 744px) and (max-width: 1023.98px));
 @custom-variant tab (@media (min-width: 744px) and (max-width: 1439.98px));
 @custom-variant fit (@media (min-width: 744px) and (min-height: 560px));
@@ -82,8 +85,8 @@
   html.intro-handoff [data-body] {
     visibility: hidden;
   }
-  /* "Your pouch is ready": a bubble that has burst into confetti stays hidden until it pops back. */
-  [data-body][data-celebrate-hide] {
+  /* "Your pouch is ready": a topic that has burst into confetti stays hidden until it pops back. */
+  [data-celebrate-hide] {
     visibility: hidden;
   }
   /* Ghost-hand demo: the bubble it "picks up" stays as a faint ghost, just like in a real drag. */
@@ -182,6 +185,16 @@
       min-height: 40px;
       padding: 8px 12px;
       font-size: 13px;
+    }
+  }
+
+  /* Step 2: the next free place invites the next bubble. */
+  .pw-invite {
+    animation: pw-invite 1.8s ease-in-out infinite;
+  }
+  @keyframes pw-invite {
+    50% {
+      transform: scale(1.015);
     }
   }
 
